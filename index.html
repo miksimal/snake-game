@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Snake Arena: live multiplayer snake</title>
+  <meta name="description" content="Open the link and you're in. Swipe to steer, eat, and make the others crash. Live multiplayer on Supabase Realtime.">
+  <meta property="og:title" content="Snake Arena: live multiplayer snake">
+  <meta property="og:description" content="Open the link and you're in. Swipe to steer, eat, and make the others crash.">
+  <meta name="theme-color" content="#0b1020">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Snake<span>Arena</span></h1>
+    <div id="status">connecting…</div>
+  </header>
+  <main>
+    <canvas id="board" aria-label="Snake arena"></canvas>
+    <div id="hint">Swipe or use arrow keys to take control</div>
+  </main>
+  <section id="panels">
+    <div><h2>Live now</h2><ol id="live"></ol></div>
+    <div><h2>All-time best</h2><ol id="best"></ol></div>
+  </section>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
