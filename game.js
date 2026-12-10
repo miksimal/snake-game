@@ -18,10 +18,11 @@ const wrap = (v) => (v + SIZE) % SIZE;
 const key = (x, y) => y * SIZE + x;
 const next = ([x, y], d) => [wrap(x + DIRS[d][0]), wrap(y + DIRS[d][1])];
 
-// Whoever has the most points this round (ties share it); they wear the crown.
+// The single points leader this round wears the crown; nobody does while it's a tie.
 export function leaders(state) {
   const top = Math.max(0, ...state.snakes.map((s) => s.score));
-  return new Set(top ? state.snakes.filter((s) => s.score === top).map((s) => s.id) : []);
+  const ahead = state.snakes.filter((s) => top && s.score === top);
+  return new Set(ahead.length === 1 ? [ahead[0].id] : []);
 }
 
 export const createState = () => ({

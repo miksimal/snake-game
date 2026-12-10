@@ -188,7 +188,7 @@ export function createRenderer(canvas, labels, myId) {
         const ly = ((1 - p.y) / 2) * labels.height;
         ctx.fillText(mine ? 'YOU' : s.name, lx, ly);
         if (crowned.has(s.id)) {
-          ctx.font = `${20 * devicePixelRatio}px system-ui`;
+          ctx.font = `${17 * devicePixelRatio}px system-ui`;
           ctx.fillText('👑', lx, ly - 14 * devicePixelRatio);
         }
       }
