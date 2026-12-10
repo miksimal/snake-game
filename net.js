@@ -41,6 +41,7 @@ export function joinArena({ room, id, name, onState, onStatus }) {
     const here = seated();
     syncPlayers(state, here);
     step(state);
+    state.host = id;
     // Alone in the arena there is nobody to tell.
     if (here.length > 1 && gameReady) game.send({ type: 'broadcast', event: 'state', payload: state });
     onState(state, false);
@@ -57,6 +58,8 @@ export function joinArena({ room, id, name, onState, onStatus }) {
     }
     lastStateAt = Date.now();
     state = payload;
+    // Hearing from a host clears any earlier suspicion that it had gone.
+    players.filter((p) => p.id === payload.host).forEach((p) => silent.delete(key(p)));
     onState(state, false);
   }
 
@@ -114,7 +117,7 @@ export function joinArena({ room, id, name, onState, onStatus }) {
     } else {
       stopHosting();
     }
-    onStatus({ players: line.length, host: playing && isHost(), queue });
+    onStatus({ players: players.length, host: playing && isHost(), queue });
   }
 
   // Hidden pages leave the line: their timers are too slow to host or play.
@@ -122,7 +125,11 @@ export function joinArena({ room, id, name, onState, onStatus }) {
 
   // A locked or disconnected phone can linger in Presence, so watch for silence too.
   // Each player waits a bit longer than the one ahead, so only one takes over.
+  let checkedAt = Date.now();
   setInterval(() => {
+    // If this page itself stalled, that silence is ours, not the host's.
+    if (Date.now() - checkedAt > 1000) lastStateAt = Date.now();
+    checkedAt = Date.now();
     if (!gameReady || document.hidden || isHost()) return;
     const line = seated();
     const place = line.findIndex((p) => p.id === id);
