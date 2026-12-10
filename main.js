@@ -1,7 +1,7 @@
 import { joinArena, supabase } from './net.js';
 import { createRenderer, COLORS } from './render.js';
 import { TICK_MS, ROUND_TICKS } from './game.js';
-import { crashLine } from './words.js';
+import { crashLine, treatLine, SHOWS } from './words.js';
 
 const ANIMALS = ['Cobra', 'Mamba', 'Viper', 'Python', 'Adder', 'Boa', 'Krait', 'Racer'];
 
@@ -19,7 +19,7 @@ let cur = null;
 
 function announce(e) {
   const li = document.createElement('div');
-  li.textContent = crashLine(e, id, name, cur.tick);
+  li.textContent = e.type === 'power' ? treatLine(e, id) : crashLine(e, id, name, cur.tick);
   $('#feed').prepend(li);
   while ($('#feed').children.length > 3) $('#feed').lastChild.remove();
   setTimeout(() => li.remove(), 3500);
@@ -37,6 +37,7 @@ function onState(state, practice) {
   // Each player saves their own score: on crashing, or when the round ends if still alive.
   const me = copy.snakes.find((s) => s.id === id);
   for (const e of copy.events) {
+    if (e.type === 'power') announce(e);
     if (e.type === 'death') {
       announce(e);
       if (e.id === id && e.score > 0) saveScore(e.score);
@@ -56,7 +57,7 @@ function renderBanner() {
     sub = 'Last noodle standing wins';
   } else if (cur.phase === 'over') {
     title = !cur.winner ? 'Everybody bonked!' : cur.winner.id === id ? 'YOU ARE' : `${cur.winner.name} IS`;
-    sub = cur.winner ? 'THE SUPREME NOODLE 👑' : 'No noodle survived';
+    sub = cur.winner ? SHOWS[(cur.round ?? 0) % SHOWS.length] : 'No noodle survived';
   } else if (me?.alive && ROUND_TICKS - cur.timer < 8) {
     title = 'SSSLITHER!';
   } else if (!me?.alive) {

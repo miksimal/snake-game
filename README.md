@@ -1,6 +1,6 @@
 # Snake Arena
 
-Last-snake-standing rounds: 3 second countdown, 60 second limit, late joiners enter the next round.
+Last-snake-standing rounds: 3 second countdown, 60 second limit, late joiners enter the next round. Treats: 🍩 +5, 🌶️ speed, 👻 pass through snakes. Three winner shows take turns.
 
 Live multiplayer snake for phones and desktop, built at Supabase Builder Day.
 

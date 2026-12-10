@@ -2,6 +2,16 @@
 const KNOTS = ['got in a terrible knot', 'turned into spaghetti', 'snacked on the wrong tail', 'forgot which end was which'];
 const BONKS = ['bonked into', 'got noodled by', 'booped the wrong snoot:', 'became lunch for'];
 
+export const SHOWS = ['THE SUPREME NOODLE 👑', 'A NOODLE IN SPAAACE 🚀', 'THE DISCO NOODLE 🌮'];
+
+const TREAT_LINES = {
+  1: 'bagged the golden donut 🍩 +5',
+  2: 'ate a chilli 🌶️ zoooom',
+  3: 'went spooky 👻 boo',
+};
+
+export const treatLine = (e, myId) => `${e.id === myId ? 'You' : e.name} ${TREAT_LINES[e.kind]}`;
+
 const pick = (list, seed) => list[[...seed].reduce((n, ch) => n + ch.charCodeAt(0), 0) % list.length];
 
 export function crashLine(e, myId, myName, tick) {

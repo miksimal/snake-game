@@ -16,9 +16,11 @@ tick();
 assert(!state.snakes.some((s) => s.id === 'b'), 'late joiner waits');
 
 let rounds = 0;
+const treats = new Set();
 for (let i = 0; i < 5000; i++) {
   tick();
   if (state.events.some((e) => e.type === 'end')) rounds++;
+  for (const e of state.events) if (e.type === 'power') treats.add(e.kind);
   const alive = state.snakes.filter((s) => s.alive);
   if (state.phase === 'playing' && alive.some((s) => s.score > 0)) {
     const king = alive.find((s) => s.id === state.crown);
@@ -34,4 +36,5 @@ assert(state.snakes.some((s) => s.id === 'b'), 'joiner is in the next round');
 const me = state.snakes.find((s) => s.id === 'a');
 turn(state, 'a', (me.d + 2) % 4);
 assert.equal(me.q.length, 0, 'cannot reverse');
+assert.equal(treats.size, 3, 'all three treats get eaten');
 console.log('ok', { rounds });

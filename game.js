@@ -6,6 +6,12 @@ export const COUNTDOWN_TICKS = ticks(3);
 export const ROUND_TICKS = ticks(60); // time limit, so late joiners never wait long
 const OVER_TICKS = ticks(5);
 const WIN_BONUS = 10;
+const FAST_TICKS = ticks(4);
+const GHOST_TICKS = ticks(5);
+// Food is [x, y, kind]; anything without a kind is an ordinary snack.
+export const DONUT = 1;
+export const CHILLI = 2;
+export const GHOST = 3;
 const START_LEN = 3;
 const FOOD_COUNT = 8;
 const MIN_SNAKES = 4; // bots top the arena up to this
@@ -19,7 +25,7 @@ const key = (x, y) => y * SIZE + x;
 const next = ([x, y], d) => [wrap(x + DIRS[d][0]), wrap(y + DIRS[d][1])];
 
 export const createState = () => ({
-  tick: 0, phase: 'countdown', timer: COUNTDOWN_TICKS, winner: null, crown: null,
+  tick: 0, round: 0, phase: 'countdown', timer: COUNTDOWN_TICKS, winner: null, crown: null,
   snakes: [], food: [], events: [],
   manual: {}, // players who have steered at least once; the rest are on autopilot
 });
@@ -48,7 +54,7 @@ function addSnake(state, info) {
   const [x, y, d] = SLOTS[slot];
   const b = Array.from({ length: START_LEN }, (_, i) => [wrap(x - DIRS[d][0] * i), wrap(y - DIRS[d][1] * i)]);
   state.food = state.food.filter(([fx, fy]) => !b.some(([bx, by]) => bx === fx && by === fy));
-  state.snakes.push({ id: info.id, name: info.name, c: slot, slot, bot: !!info.bot, b, d, q: [], grow: 0, score: 0, alive: true });
+  state.snakes.push({ id: info.id, name: info.name, c: slot, slot, bot: !!info.bot, b, d, q: [], grow: 0, score: 0, alive: true, fast: 0, ghost: 0 });
 }
 
 // Called before every tick. Players join only during the countdown; leavers drop out any time.
@@ -101,56 +107,34 @@ function steer(state, s, taken, rand) {
   return best;
 }
 
-export function step(state, rand = Math.random) {
-  state.tick++;
-  state.events = [];
-  while (state.food.length < FOOD_COUNT) state.food.push(freeCell(state, rand));
-
-  if (state.phase !== 'playing') {
-    if (--state.timer > 0) return;
-    if (state.phase === 'countdown') {
-      state.phase = 'playing';
-      state.timer = ROUND_TICKS;
-    } else {
-      Object.assign(state, { phase: 'countdown', timer: COUNTDOWN_TICKS, winner: null, crown: null, snakes: [], food: [] });
-    }
-    return;
-  }
-  state.timer--;
-  const taken = occupied(state);
-  const live = [];
-
-  for (const s of state.snakes) {
-    if (!s.alive) continue;
-    if (s.bot || !state.manual[s.id]) s.d = steer(state, s, taken, rand);
-    else if (s.q.length) s.d = s.q.shift();
-    live.push(s);
-  }
-
-  // Move everyone first, then resolve collisions, so order does not matter.
-  for (const s of live) {
+// Move everyone first, then resolve collisions, so order does not matter.
+function move(state, movers) {
+  for (const s of movers) {
     const head = next(s.b[0], s.d);
     s.b.unshift(head);
     const i = state.food.findIndex(([x, y]) => x === head[0] && y === head[1]);
     if (i >= 0) {
-      state.food.splice(i, 1);
+      const [[, , kind]] = state.food.splice(i, 1);
+      const points = kind === DONUT ? 5 : 1;
       s.grow++;
-      s.score++;
+      s.score += points;
+      if (kind === CHILLI) s.fast = FAST_TICKS;
+      if (kind === GHOST) s.ghost = GHOST_TICKS;
+      if (kind) state.events.push({ type: 'power', id: s.id, name: s.name, kind });
     }
     if (s.grow > 0) s.grow--;
     else s.b.pop();
   }
 
+  // Ghosts neither crash nor get crashed into.
   const dead = [];
-  for (const s of live) {
+  const standing = state.snakes.filter((s) => s.alive);
+  for (const s of movers) {
+    if (s.ghost > 0) continue;
     const [hx, hy] = s.b[0];
-    for (const o of live) {
-      const hit = o.b.some(([x, y], i) => x === hx && y === hy && !(o === s && i === 0));
-      if (hit) {
-        dead.push([s, o]);
-        break;
-      }
-    }
+    const killer = standing.find((o) => (o === s || !(o.ghost > 0))
+      && o.b.some(([x, y], i) => x === hx && y === hy && !(o === s && i === 0)));
+    if (killer) dead.push([s, killer]);
   }
 
   for (const [s, killer] of dead) {
@@ -161,10 +145,57 @@ export function step(state, rand = Math.random) {
   // Bodies of the dead become food.
   for (const [s] of dead) {
     s.b.forEach((cell, i) => {
-      if (i % 2 === 0 && state.food.length < 40) state.food.push(cell);
+      if (i % 2 === 0 && state.food.length < 40) state.food.push([...cell]);
     });
     s.b = [];
   }
+  return dead;
+}
+
+// Keep the board stocked, with at most one of each treat at a time.
+function refill(state, rand) {
+  while (state.food.length < FOOD_COUNT) {
+    const cell = freeCell(state, rand);
+    const roll = rand();
+    const kind = roll < 0.08 ? DONUT : roll < 0.16 ? CHILLI : roll < 0.23 ? GHOST : 0;
+    if (kind && !state.food.some((f) => f[2] === kind)) cell.push(kind);
+    state.food.push(cell);
+  }
+}
+
+export function step(state, rand = Math.random) {
+  state.tick++;
+  state.events = [];
+  refill(state, rand);
+
+  if (state.phase !== 'playing') {
+    if (--state.timer > 0) return;
+    if (state.phase === 'countdown') {
+      state.phase = 'playing';
+      state.timer = ROUND_TICKS;
+    } else {
+      state.round++;
+      Object.assign(state, { phase: 'countdown', timer: COUNTDOWN_TICKS, winner: null, crown: null, snakes: [], food: [] });
+    }
+    return;
+  }
+  state.timer--;
+  const taken = occupied(state);
+  const live = [];
+
+  for (const s of state.snakes) {
+    if (!s.alive) continue;
+    if (s.fast > 0) s.fast--;
+    if (s.ghost > 0) s.ghost--;
+    if (s.bot || !state.manual[s.id]) s.d = steer(state, s, taken, rand);
+    else if (s.q.length) s.d = s.q.shift();
+    live.push(s);
+  }
+
+  // A chilli buys a second move each tick.
+  const dead = move(state, live);
+  const sprinters = live.filter((s) => s.alive && s.fast > 0);
+  if (sprinters.length) dead.push(...move(state, sprinters));
 
   endRoundIfDecided(state, dead.map(([s]) => s));
   passCrown(state);

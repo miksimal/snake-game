@@ -1,6 +1,7 @@
 // three.js view of the game state. Reads state, never changes it.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
-import { SIZE, TICK_MS, DIRS } from './game.js';
+import { SIZE, TICK_MS, DIRS, DONUT, CHILLI, GHOST } from './game.js';
+import { emoji } from './emoji.js';
 import { createParty } from './party.js';
 
 export const COLORS = ['#4ade80', '#38bdf8', '#facc15', '#c084fc', '#fb923c', '#f472b6', '#2dd4bf', '#f87171'];
@@ -59,7 +60,14 @@ export function createRenderer(canvas, labels, myId) {
   const bodies = COLORS.map((c) => pool(sphere, glow(c, 0.35), MAX_SEGMENTS));
   const eyes = pool(sphere, new THREE.MeshBasicMaterial({ color: '#ffffff' }), 40);
   const pupils = pool(sphere, new THREE.MeshBasicMaterial({ color: '#05070f' }), 40);
-  const food = pool(new THREE.OctahedronGeometry(0.6), glow('#fb7185', 0.8), 80);
+  const snacks = Array.from({ length: 60 }, () => {
+    const sprite = new THREE.Sprite();
+    scene.add(sprite);
+    return sprite;
+  });
+  const spooky = pool(sphere, new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#a5b4fc', emissiveIntensity: 0.5, transparent: true, opacity: 0.4 }), MAX_SEGMENTS);
+  const SNACKS = ['🍕', '🍓', '🌮', '🍎', '🥨'];
+  const TREATS = { [DONUT]: ['🍩', '#ffd23f'], [CHILLI]: ['🌶️', '#ff5a36'], [GHOST]: ['👻', '#a5b4fc'] };
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.85, 1.1, 32),
     new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }),
@@ -152,11 +160,12 @@ export function createRenderer(canvas, labels, myId) {
       return false;
     });
 
-    for (const mesh of [...bodies, eyes, pupils, food]) mesh.count = 0;
+    for (const mesh of [...bodies, eyes, pupils, spooky]) mesh.count = 0;
     ring.visible = false;
+    for (const sprite of snacks) sprite.visible = false;
 
     if (winner) {
-      party.frame(dt, place, bodies[winner.c % 8], eyes, pupils);
+      party.frame(dt, place, bodies[winner.c % 8], eyes, pupils, (cur.round ?? 0) % 3);
       if (now > nextFirework) {
         nextFirework = now + 350;
         const cell = [4 + Math.random() * 22, 3 + Math.random() * 14];
@@ -164,13 +173,18 @@ export function createRenderer(canvas, labels, myId) {
       }
     } else if (cur) {
       party.hide();
-      for (const [x, y] of cur.food) {
-        place(food, world(x), 0.55 + 0.15 * Math.sin(now / 250 + x), world(y), 1, now / 600 + y);
-      }
+      cur.food.slice(0, snacks.length).forEach(([x, y, kind], i) => {
+        const sprite = snacks[i];
+        const [char, halo] = TREATS[kind] ?? [SNACKS[(x * 7 + y) % SNACKS.length]];
+        sprite.material = emoji(char, halo);
+        sprite.position.set(world(x), 0.8 + 0.15 * Math.sin(now / 250 + x), world(y));
+        sprite.scale.setScalar(kind ? 2.6 + 0.25 * Math.sin(now / 150) : 1.35);
+        sprite.visible = true;
+      });
 
       // Interpolate between the last two ticks so movement looks smooth.
       const t = Math.min(1, (now - curAt) / TICK_MS);
-      const lerp = (a, b) => (Math.abs(a - b) > 1 ? b : a + (b - a) * t); // don't sweep across on wrap
+      const lerp = (a, b) => (Math.abs(a - b) > 2.5 ? b : a + (b - a) * t); // don't sweep across on wrap
 
       for (const s of cur.snakes) {
         if (!s.alive) continue;
@@ -179,7 +193,9 @@ export function createRenderer(canvas, labels, myId) {
           const from = old?.b[i] ?? old?.b[old.b.length - 1] ?? [x, y];
           return [world(lerp(from[0], x)), world(lerp(from[1], y))];
         });
-        const mesh = bodies[s.c % 8];
+        // A ghost flickers back to solid just before the effect wears off.
+        const faded = s.ghost > 0 && (s.ghost > 12 || Math.floor(now / 120) % 2);
+        const mesh = faded ? spooky : bodies[s.c % 8];
         pts.forEach(([x, z], i) => {
           const taper = i === 0 ? 1.25 : Math.max(0.7, 1.05 - i * 0.012);
           place(mesh, x, 0.5, z, taper);
@@ -207,7 +223,8 @@ export function createRenderer(canvas, labels, myId) {
         ctx.fillStyle = mine ? '#ffffff' : '#cbd5e1';
         const lx = ((p.x + 1) / 2) * labels.width;
         const ly = ((1 - p.y) / 2) * labels.height;
-        ctx.fillText(mine ? 'YOU' : s.name, lx, ly);
+        const effects = `${s.fast > 0 ? ' 🌶️' : ''}${s.ghost > 0 ? ' 👻' : ''}`;
+        ctx.fillText(`${mine ? 'YOU' : s.name}${effects}`, lx, ly);
         if (cur.crown === s.id) {
           ctx.font = `${17 * devicePixelRatio}px system-ui`;
           ctx.fillText('👑', lx, ly - 14 * devicePixelRatio);
@@ -215,7 +232,7 @@ export function createRenderer(canvas, labels, myId) {
       }
     }
 
-    for (const mesh of [...bodies, eyes, pupils, food]) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [...bodies, eyes, pupils, spooky]) mesh.instanceMatrix.needsUpdate = true;
     renderer.render(scene, camera);
   }
   requestAnimationFrame(frame);

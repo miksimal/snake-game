@@ -1,5 +1,6 @@
 // The winner moment: a giant dancing snake, a falling crown, confetti and fireworks.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+import { emoji } from './emoji.js';
 
 const CONFETTI = 260;
 
@@ -19,7 +20,58 @@ function makeCrown() {
   return crown;
 }
 
+function makeRocket() {
+  const paint = (color, glow = 0.25) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: glow });
+  const rocket = new THREE.Group();
+  const hull = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2, 5, 32), paint('#e2e8f0'));
+  hull.position.y = 2.5;
+  rocket.add(hull);
+  for (let i = 0; i < 4; i++) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.4, 1.8), paint('#fb7185'));
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    fin.position.set(Math.sin(a) * 2.4, 1, Math.cos(a) * 2.4);
+    fin.rotation.y = a;
+    rocket.add(fin);
+  }
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(1.4, 4, 24), paint('#fb923c', 1.2));
+  flame.rotation.x = Math.PI;
+  flame.position.y = -2;
+  rocket.add(flame);
+  rocket.userData.flame = flame;
+  return rocket;
+}
+
+function makeDisco() {
+  const ball = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(2, 2),
+    new THREE.MeshStandardMaterial({ color: '#e2e8f0', emissive: '#64748b', metalness: 0.8, roughness: 0.15, flatShading: true }),
+  );
+  const lights = ['#f472b6', '#38bdf8', '#facc15'].map((color) => new THREE.PointLight(color, 300, 40));
+  return { ball, lights };
+}
+
+function makeShades() {
+  const black = new THREE.MeshStandardMaterial({ color: '#05070f', roughness: 0.15, metalness: 0.6 });
+  const shades = new THREE.Group();
+  for (const x of [-0.85, 0, 0.85]) {
+    const part = new THREE.Mesh(new THREE.BoxGeometry(x ? 1.3 : 0.6, x ? 0.8 : 0.15, 0.2), black);
+    part.position.x = x;
+    shades.add(part);
+  }
+  return shades;
+}
+
 export function createParty(scene) {
+  const rocket = makeRocket();
+  const disco = makeDisco();
+  const shades = makeShades();
+  const food = Array.from({ length: 40 }, (_, i) => {
+    const sprite = new THREE.Sprite(emoji(['🌮', '🍕', '🍩', '🥨'][i % 4]));
+    sprite.scale.setScalar(1.8);
+    return sprite;
+  });
+  const extras = [rocket, shades, disco.ball, ...disco.lights, ...food];
+  scene.add(...extras);
   const crown = makeCrown();
   const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 1.6), new THREE.MeshBasicMaterial({ color: '#f43f5e' }));
   const confetti = new THREE.InstancedMesh(
@@ -42,11 +94,68 @@ export function createParty(scene) {
 
   let age = 0;
   let on = false;
-  const hide = () => { on = false; crown.visible = tongue.visible = confetti.visible = false; };
+  const hide = () => {
+    on = false;
+    for (const o of [crown, tongue, confetti, ...extras]) o.visible = false;
+  };
   hide();
 
+  // Each show places the winner's snake and returns where its head is.
+  function dance(place, body) {
+    const sway = Math.sin(age * 5) * 1.3;
+    const headY = 7 + Math.abs(Math.sin(age * 5)) * 0.7;
+    for (let i = 1; i < 44; i++) {
+      const a = i * 0.34 + age * 2.2;
+      const r = Math.min(i * 0.45, 4.6);
+      const y = Math.max(1, headY - i * 0.27) + Math.sin(age * 8 - i * 0.6) * 0.3;
+      const blend = Math.max(0, 1 - i / 8); // neck follows the head
+      place(body, Math.cos(a) * r + sway * blend, y, Math.sin(a) * r, Math.max(1.1, 2.4 - i * 0.03));
+    }
+    return [sway, headY];
+  }
+
+  // The winner blasts off, coiled round a rocket.
+  function liftoff(place, body) {
+    const climb = Math.min(3, Math.max(0, age - 1) ** 2 * 0.8);
+    const rumble = Math.sin(age * 60) * (age < 1.4 ? 0.2 : 0.05);
+    rocket.visible = true;
+    rocket.position.set(rumble, 0.8 + climb, 0);
+    rocket.scale.setScalar(0.75);
+    rocket.userData.flame.scale.set(1, 0.4 + Math.random() * 0.4 + Math.min(1, age) * 0.5, 1);
+    for (let i = 0; i < 40; i++) {
+      const a = i * 0.45 + age * 3;
+      place(body, rumble + Math.cos(a) * 1.9, climb + 4.2 - i * 0.09, Math.sin(a) * 1.9, 1.1);
+    }
+    return [rumble, climb + 5.4];
+  }
+
+  // Sunglasses, disco ball and a rain of snacks.
+  function discoDance(place, body) {
+    const headY = 5 + Math.abs(Math.sin(age * 6)) * 1.4;
+    const headX = Math.sin(age * 3) * 2;
+    for (let i = 1; i < 36; i++) {
+      const x = headX + Math.sin(i * 0.35 - age * 6) * Math.min(i * 0.4, 6);
+      place(body, x, Math.max(1, headY - i * 0.22), -i * 0.2, 2.2 - i * 0.03);
+    }
+    disco.ball.visible = true;
+    disco.ball.position.set(-7, 10, -3);
+    disco.ball.rotation.y = age * 2;
+    disco.lights.forEach((light, i) => {
+      light.visible = true;
+      const a = age * 3 + (i / 3) * Math.PI * 2;
+      light.position.set(Math.cos(a) * 9, 8, Math.sin(a) * 9);
+    });
+    food.forEach((sprite, i) => {
+      sprite.visible = true;
+      sprite.position.set(((i * 7.3) % 24) - 12, 18 - ((age * (4 + (i % 4)) + i * 1.9) % 18), ((i * 3.7) % 14) - 7);
+    });
+    shades.visible = true;
+    shades.position.set(headX, headY + 0.7, 2.25);
+    return [headX, headY];
+  }
+
   // place(mesh, x, y, z, scale) is the renderer's instancing helper.
-  function frame(dt, place, body, eyes, pupils) {
+  function frame(dt, place, body, eyes, pupils, show) {
     if (!on) {
       on = true;
       age = 0;
@@ -54,17 +163,9 @@ export function createParty(scene) {
       crown.visible = tongue.visible = confetti.visible = true;
     }
     age += dt;
+    const [sway, headY] = [dance, liftoff, discoDance][show](place, body);
     const grow = Math.min(1, age / 0.5);
-    const sway = Math.sin(age * 5) * 1.3;
-    const headY = 7 + Math.abs(Math.sin(age * 5)) * 0.7;
 
-    for (let i = 1; i < 44; i++) {
-      const a = i * 0.34 + age * 2.2;
-      const r = Math.min(i * 0.45, 4.6);
-      const y = Math.max(1, headY - i * 0.27) + Math.sin(age * 8 - i * 0.6) * 0.3;
-      const blend = Math.max(0, 1 - i / 8); // neck follows the head
-      place(body, Math.cos(a) * r + sway * blend, y, Math.sin(a) * r, grow * Math.max(1.1, 2.4 - i * 0.03));
-    }
     place(body, sway, headY, 0, grow * 3.8);
     for (const side of [-1, 1]) {
       place(eyes, sway + side * 0.75, headY + 0.7, 1.55, grow * 1.1);
