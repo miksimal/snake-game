@@ -1,6 +1,6 @@
 import { joinArena, supabase } from './net.js';
 import { createRenderer, COLORS } from './render.js';
-import { TICK_MS, leaders } from './game.js';
+import { TICK_MS } from './game.js';
 
 const ANIMALS = ['Cobra', 'Mamba', 'Viper', 'Python', 'Adder', 'Boa', 'Krait', 'Racer'];
 
@@ -110,11 +110,10 @@ function renderList(el, rows) {
 }
 
 function renderLive() {
-  const crowned = leaders(cur);
   renderList($('#live'), [...cur.snakes]
     .sort((a, b) => b.score - a.score)
     .slice(0, 5)
-    .map((s) => ({ label: `${crowned.has(s.id) ? '👑 ' : ''}${s.name}${s.id === id ? ' (you)' : ''}`, value: s.score, color: COLORS[s.c % 8], me: s.id === id, out: !s.alive })));
+    .map((s) => ({ label: `${cur.crown === s.id ? '👑 ' : ''}${s.name}${s.id === id ? ' (you)' : ''}`, value: s.score, color: COLORS[s.c % 8], me: s.id === id, out: !s.alive })));
 }
 
 async function loadBest() {

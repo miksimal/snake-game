@@ -19,6 +19,11 @@ let rounds = 0;
 for (let i = 0; i < 5000; i++) {
   tick();
   if (state.events.some((e) => e.type === 'end')) rounds++;
+  const alive = state.snakes.filter((s) => s.alive);
+  if (state.phase === 'playing' && alive.some((s) => s.score > 0)) {
+    const king = alive.find((s) => s.id === state.crown);
+    assert(king && alive.every((s) => s.score <= king.score), 'one living leader wears the crown');
+  }
   for (const s of state.snakes) for (const [x, y] of s.b) assert(x >= 0 && x < SIZE && y >= 0 && y < SIZE);
 }
 assert(rounds > 5, 'rounds end and restart');

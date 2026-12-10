@@ -18,15 +18,8 @@ const wrap = (v) => (v + SIZE) % SIZE;
 const key = (x, y) => y * SIZE + x;
 const next = ([x, y], d) => [wrap(x + DIRS[d][0]), wrap(y + DIRS[d][1])];
 
-// The single points leader this round wears the crown; nobody does while it's a tie.
-export function leaders(state) {
-  const top = Math.max(0, ...state.snakes.map((s) => s.score));
-  const ahead = state.snakes.filter((s) => top && s.score === top);
-  return new Set(ahead.length === 1 ? [ahead[0].id] : []);
-}
-
 export const createState = () => ({
-  tick: 0, phase: 'countdown', timer: COUNTDOWN_TICKS, winner: null,
+  tick: 0, phase: 'countdown', timer: COUNTDOWN_TICKS, winner: null, crown: null,
   snakes: [], food: [], events: [],
   manual: {}, // players who have steered at least once; the rest are on autopilot
 });
@@ -119,7 +112,7 @@ export function step(state, rand = Math.random) {
       state.phase = 'playing';
       state.timer = ROUND_TICKS;
     } else {
-      Object.assign(state, { phase: 'countdown', timer: COUNTDOWN_TICKS, winner: null, snakes: [], food: [] });
+      Object.assign(state, { phase: 'countdown', timer: COUNTDOWN_TICKS, winner: null, crown: null, snakes: [], food: [] });
     }
     return;
   }
@@ -174,6 +167,17 @@ export function step(state, rand = Math.random) {
   }
 
   endRoundIfDecided(state, dead.map(([s]) => s));
+  passCrown(state);
+}
+
+// The crown goes to the top scorer still playing. On a tie, whoever had it keeps it.
+function passCrown(state) {
+  const alive = state.snakes.filter((s) => s.alive);
+  if (!alive.length) return;
+  const top = Math.max(...alive.map((s) => s.score));
+  const best = alive.filter((s) => s.score === top);
+  if (!top) state.crown = null;
+  else if (!best.some((s) => s.id === state.crown)) state.crown = best[0].id;
 }
 
 // Last snake standing wins. The round also ends when every human is out, or on time.
