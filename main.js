@@ -1,6 +1,7 @@
 import { joinArena, supabase } from './net.js';
 import { createRenderer, COLORS } from './render.js';
 import { TICK_MS, ROUND_TICKS } from './game.js';
+import { createSwipe } from './swipe.js';
 import { crashLine, treatLine, SHOWS } from './words.js';
 
 const ANIMALS = ['Cobra', 'Mamba', 'Viper', 'Python', 'Adder', 'Boa', 'Krait', 'Racer'];
@@ -161,14 +162,10 @@ addEventListener('keydown', (e) => {
   }
 });
 
-let touch = null;
-addEventListener('pointerdown', (e) => { touch = [e.clientX, e.clientY]; });
-addEventListener('pointerup', () => { touch = null; });
-addEventListener('pointermove', (e) => {
-  if (!touch) return;
-  const dx = e.clientX - touch[0];
-  const dy = e.clientY - touch[1];
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
-  send(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0));
-  touch = [e.clientX, e.clientY]; // allows chaining turns in one drag
-});
+const swipe = createSwipe(send);
+addEventListener('pointerdown', (e) => { if (e.isPrimary) swipe.start(e.clientX, e.clientY); });
+addEventListener('pointermove', (e) => { if (e.isPrimary) swipe.move(e.clientX, e.clientY); });
+addEventListener('pointerup', (e) => { if (e.isPrimary) swipe.end(); });
+addEventListener('pointercancel', (e) => { if (e.isPrimary) swipe.end(); });
+// Stops a held finger from opening the long-press menu mid-game.
+addEventListener('contextmenu', (e) => { if (e.target !== input) e.preventDefault(); });

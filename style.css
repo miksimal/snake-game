@@ -3,7 +3,7 @@ html, body { min-height: 100%; background: #0b1020; color: #e2e8f0; font-family:
 body {
   display: flex; flex-direction: column; align-items: center; gap: 10px;
   padding: max(10px, env(safe-area-inset-top)) 10px 10px;
-  overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none;
+  overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 header, #tagline, #who, #queue, main, #panels { width: min(100%, 68vh, 620px); }
 header { display: flex; justify-content: space-between; align-items: baseline; }
