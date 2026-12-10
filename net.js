@@ -7,6 +7,7 @@ import { createState, syncPlayers, step, turn, TICK_MS } from './game.js';
 export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const MAX_PLAYERS = 8;
+const SILENCE_MS = 1500; // how long a host may go quiet before the next player takes over
 
 export function joinArena({ room, id, name, onState, onStatus }) {
   const channel = supabase.channel(`arena:${room}`, {
@@ -19,6 +20,10 @@ export function joinArena({ room, id, name, onState, onStatus }) {
   let timer = null;
   let joinedAt = Date.now();
   let ready = false;
+
+  let lastStateAt = Date.now();
+  const silent = new Set(); // hosts that stopped sending without leaving
+  const seat = (p) => `${p.id}:${p.joinedAt}`;
 
   const isHost = () => hostId === id;
 
@@ -33,9 +38,10 @@ export function joinArena({ room, id, name, onState, onStatus }) {
     players = Object.entries(channel.presenceState())
       .map(([key, metas]) => ({ id: key, ...metas[metas.length - 1] }))
       .sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id));
-    hostId = players[0]?.id ?? null;
+    hostId = players.find((p) => !silent.has(seat(p)))?.id ?? null;
     if (isHost() && !timer) {
       timer = setInterval(tick, TICK_MS);
+      lastStateAt = Date.now();
     } else if (!isHost() && timer) {
       clearInterval(timer);
       timer = null;
@@ -43,12 +49,33 @@ export function joinArena({ room, id, name, onState, onStatus }) {
     onStatus({ players: players.length, host: isHost(), full: players.findIndex((p) => p.id === id) >= MAX_PLAYERS });
   }
 
-  const track = () => channel.track({ name, joinedAt });
+  // Hidden pages never join the queue: their timers are too slow to host.
+  const track = () => { if (!document.hidden) channel.track({ name, joinedAt }); };
+
+  // A locked or disconnected phone can linger in Presence, so watch for silence too.
+  // Each player waits a bit longer than the one ahead, so only one takes over.
+  setInterval(() => {
+    if (!ready || document.hidden || isHost()) return;
+    const queue = players.filter((p) => !silent.has(seat(p)));
+    const place = queue.findIndex((p) => p.id === id);
+    if (place < 1 || Date.now() - lastStateAt < SILENCE_MS * place) return;
+    queue.slice(0, place).forEach((p) => silent.add(seat(p)));
+    elect();
+  }, 250);
 
   channel
     .on('presence', { event: 'sync' }, elect)
     .on('broadcast', { event: 'state' }, ({ payload }) => {
-      if (isHost()) return;
+      if (isHost()) {
+        if (payload.tick <= state.tick) return;
+        // We stalled and someone else carried on: follow them and go to the back of the queue.
+        clearInterval(timer);
+        timer = null;
+        hostId = null;
+        joinedAt = Date.now();
+        track();
+      }
+      lastStateAt = Date.now();
       state = payload;
       onState(state);
     })
@@ -71,6 +98,7 @@ export function joinArena({ room, id, name, onState, onStatus }) {
       channel.untrack();
     } else {
       joinedAt = Date.now();
+      lastStateAt = Date.now();
       track();
     }
   });
@@ -78,7 +106,7 @@ export function joinArena({ room, id, name, onState, onStatus }) {
   return {
     rename(next) {
       name = next;
-      if (ready && !document.hidden) track();
+      if (ready) track();
     },
     turn(dir) {
       if (isHost()) turn(state, id, dir);
