@@ -124,6 +124,7 @@ async function loadBest() {
 }
 
 async function saveScore(score) {
+  if (!cur.manual[id]) return; // autopilot runs do not count
   const { error } = await supabase.from('snake_scores').insert({ name, score });
   if (error) console.error(error);
   else loadBest();
