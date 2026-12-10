@@ -1,6 +1,7 @@
 // three.js view of the game state. Reads state, never changes it.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 import { SIZE, TICK_MS, DIRS } from './game.js';
+import { createParty } from './party.js';
 
 export const COLORS = ['#4ade80', '#38bdf8', '#facc15', '#c084fc', '#fb923c', '#f472b6', '#2dd4bf', '#f87171'];
 const MAX_SEGMENTS = 500; // per colour
@@ -76,6 +77,13 @@ export function createRenderer(canvas, labels, myId) {
     mesh.setMatrixAt(mesh.count++, dummy.matrix);
   }
 
+  const party = createParty(scene);
+  const look = new THREE.Vector3(0, 0, 1);
+  const partyEye = new THREE.Vector3(0, 17, 33);
+  const partyLook = new THREE.Vector3(0, 5, 0);
+  let zoom = 0;
+  let nextFirework = 0;
+
   let prev = null;
   let cur = null;
   let curAt = 0;
@@ -84,12 +92,14 @@ export function createRenderer(canvas, labels, myId) {
   const sparkGeometry = new THREE.BoxGeometry(0.3, 0.3, 0.3);
   const world = (v) => v - half + 0.5;
 
-  function burst(cells, color) {
-    const material = new THREE.MeshBasicMaterial({ color });
+  const sparkMaterials = new Map();
+  function burst(cells, color, height = 0.5) {
+    if (!sparkMaterials.has(color)) sparkMaterials.set(color, new THREE.MeshBasicMaterial({ color }));
+    const material = sparkMaterials.get(color);
     for (const [x, y] of cells.slice(0, 30)) {
       for (let i = 0; i < 4; i++) {
         const mesh = new THREE.Mesh(sparkGeometry, material);
-        mesh.position.set(world(x), 0.5, world(y));
+        mesh.position.set(world(x), height, world(y));
         scene.add(mesh);
         const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8 + 0.2, Math.random() - 0.5).multiplyScalar(9);
         sparks.push({ mesh, v, life: 0.7 + Math.random() * 0.4 });
@@ -124,7 +134,11 @@ export function createRenderer(canvas, labels, myId) {
     ctx.clearRect(0, 0, labels.width, labels.height);
 
     shake = Math.max(0, shake - dt * 2);
-    camera.position.copy(home);
+    const winner = cur?.phase === 'over' ? cur.winner : null;
+    zoom += ((winner ? 1 : 0) - zoom) * Math.min(1, dt * 4);
+    camera.position.lerpVectors(home, partyEye, zoom);
+    camera.lookAt(look.set(0, 0, 1).lerp(partyLook, zoom));
+    camera.updateMatrixWorld();
     camera.position.x += (Math.random() - 0.5) * shake;
     camera.position.z += (Math.random() - 0.5) * shake;
 
@@ -141,7 +155,15 @@ export function createRenderer(canvas, labels, myId) {
     for (const mesh of [...bodies, eyes, pupils, food]) mesh.count = 0;
     ring.visible = false;
 
-    if (cur) {
+    if (winner) {
+      party.frame(dt, place, bodies[winner.c % 8], eyes, pupils);
+      if (now > nextFirework) {
+        nextFirework = now + 350;
+        const cell = [4 + Math.random() * 22, 3 + Math.random() * 14];
+        burst([cell, cell, cell], COLORS[Math.floor(Math.random() * 8)], 7 + Math.random() * 6);
+      }
+    } else if (cur) {
+      party.hide();
       for (const [x, y] of cur.food) {
         place(food, world(x), 0.55 + 0.15 * Math.sin(now / 250 + x), world(y), 1, now / 600 + y);
       }
