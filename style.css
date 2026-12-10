@@ -5,7 +5,7 @@ body {
   padding: max(10px, env(safe-area-inset-top)) 10px 10px;
   overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none;
 }
-header, #tagline, #who, main, #panels { width: min(100%, 68vh, 620px); }
+header, #tagline, #who, #queue, main, #panels { width: min(100%, 68vh, 620px); }
 header { display: flex; justify-content: space-between; align-items: baseline; }
 h1 { font-size: 22px; letter-spacing: -0.02em; }
 h1 span { color: #4ade80; margin-left: 5px; }
@@ -54,3 +54,5 @@ li.out { opacity: 0.4; }
 #banner.win { justify-content: flex-start; padding-top: 14px; }
 #banner.win strong { font-size: 26px; }
 #banner.win span { font-size: 22px; font-weight: 800; color: #facc15; }
+#queue { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; font-size: 13px; color: #052e16; background: #facc15; border-radius: 10px; }
+#queue[hidden] { display: none; }

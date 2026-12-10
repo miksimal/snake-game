@@ -25,7 +25,10 @@ function announce(e) {
   setTimeout(() => li.remove(), 3500);
 }
 
-function onState(state) {
+let practising = false;
+
+function onState(state, practice) {
+  practising = practice;
   const copy = structuredClone(state);
   cur = copy;
   view.update(copy);
@@ -73,10 +76,12 @@ function renderBanner() {
 
 let status = { players: 1 };
 function renderStatus() {
-  const { players, host, full, error } = status;
-  $('#status').textContent = error ? 'reconnecting…'
-    : full ? `arena full, you're watching (${players} here)`
-    : `${players} online${host ? ' · hosting' : ''}`;
+  const { players, host, queue, error } = status;
+  $('#status').textContent = error ? 'reconnecting…' : `${players} online${host ? ' · hosting' : ''}`;
+  $('#queue').hidden = !queue;
+  if (queue) {
+    $('#queue strong').textContent = `🐍 The snake pit is full! You're #${queue} in the slither queue`;
+  }
 }
 
 const arena = joinArena({
@@ -128,6 +133,7 @@ async function loadBest() {
 }
 
 async function saveScore(score) {
+  if (practising) return; // bot practice does not count
   if (!cur.manual[id]) return; // autopilot runs do not count
   const { error } = await supabase.from('snake_scores').insert({ name, score });
   if (error) console.error(error);
