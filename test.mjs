@@ -1,22 +1,32 @@
 // Quick smoke test: node test.mjs
 import assert from 'node:assert';
-import { createState, syncPlayers, step, turn, SIZE } from './game.js';
+import { createState, syncPlayers, step, turn, SIZE, COUNTDOWN_TICKS } from './game.js';
 
 const state = createState();
-syncPlayers(state, [{ id: 'a', name: 'A' }]);
-assert.equal(state.snakes.length, 4, 'one human plus three bots');
+const players = [{ id: 'a', name: 'A' }];
+const tick = () => { syncPlayers(state, players); step(state); };
 
-let deaths = 0;
-for (let i = 0; i < 3000; i++) {
-  step(state);
-  deaths += state.events.length;
+tick();
+assert.equal(state.snakes.length, 4, 'one human plus three bots');
+for (let i = 1; i < COUNTDOWN_TICKS; i++) tick();
+assert.equal(state.phase, 'playing');
+
+players.push({ id: 'b', name: 'B' });
+tick();
+assert(!state.snakes.some((s) => s.id === 'b'), 'late joiner waits');
+
+let rounds = 0;
+for (let i = 0; i < 5000; i++) {
+  tick();
+  if (state.events.some((e) => e.type === 'end')) rounds++;
   for (const s of state.snakes) for (const [x, y] of s.b) assert(x >= 0 && x < SIZE && y >= 0 && y < SIZE);
 }
+assert(rounds > 5, 'rounds end and restart');
+while (state.phase !== 'countdown') tick();
+tick();
+assert(state.snakes.some((s) => s.id === 'b'), 'joiner is in the next round');
 
 const me = state.snakes.find((s) => s.id === 'a');
 turn(state, 'a', (me.d + 2) % 4);
 assert.equal(me.q.length, 0, 'cannot reverse');
-
-syncPlayers(state, [1, 2, 3, 4, 5].map((n) => ({ id: `p${n}`, name: `P${n}` })));
-assert.equal(state.snakes.length, 5, 'no bots once the room is busy');
-console.log('ok', { deaths, ticks: state.tick });
+console.log('ok', { rounds });

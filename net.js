@@ -76,6 +76,10 @@ export function joinArena({ room, id, name, onState, onStatus }) {
   });
 
   return {
+    rename(next) {
+      name = next;
+      if (ready && !document.hidden) track();
+    },
     turn(dir) {
       if (isHost()) turn(state, id, dir);
       else if (ready) channel.send({ type: 'broadcast', event: 'turn', payload: { id, dir } });

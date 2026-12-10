@@ -1,10 +1,15 @@
 import { joinArena, supabase } from './net.js';
 import { createRenderer, COLORS } from './render.js';
+import { TICK_MS } from './game.js';
 
 const ANIMALS = ['Cobra', 'Mamba', 'Viper', 'Python', 'Adder', 'Boa', 'Krait', 'Racer'];
 
 const id = crypto.randomUUID();
-const name = `${ANIMALS[Math.floor(Math.random() * ANIMALS.length)]}-${Math.floor(10 + Math.random() * 90)}`;
+const randomName = `${ANIMALS[Math.floor(Math.random() * ANIMALS.length)]}-${Math.floor(10 + Math.random() * 90)}`;
+const cleanName = (v) => v.trim().slice(0, 14);
+let saved = '';
+try { saved = cleanName(localStorage.getItem('snake-name') ?? ''); } catch {}
+let name = saved || randomName;
 const room = new URLSearchParams(location.search).get('room') || 'main';
 
 const $ = (s) => document.querySelector(s);
@@ -25,31 +30,80 @@ function onState(state) {
   cur = copy;
   view.update(copy);
   renderLive();
-  // Each player saves their own run when their snake dies.
+  renderBanner();
+  // Each player saves their own score: on crashing, or when the round ends if still alive.
+  const me = copy.snakes.find((s) => s.id === id);
   for (const e of copy.events) {
-    announce(e);
-    if (e.type === 'death' && e.id === id && e.score > 0) saveScore(e.score);
+    if (e.type === 'death') {
+      announce(e);
+      if (e.id === id && e.score > 0) saveScore(e.score);
+    }
+    if (e.type === 'end' && me?.alive && me.score > 0) saveScore(me.score);
   }
+}
+
+function renderBanner() {
+  const me = cur.snakes.find((s) => s.id === id);
+  const seconds = Math.ceil((cur.timer * TICK_MS) / 1000);
+  let title = '';
+  let sub = '';
+  let quiet = false; // sits at the top so the game stays visible
+  if (cur.phase === 'countdown') {
+    title = seconds;
+    sub = 'Last snake standing wins';
+  } else if (cur.phase === 'over') {
+    title = !cur.winner ? 'Draw!' : cur.winner.id === id ? 'You win! 🏆' : `${cur.winner.name} wins! 🏆`;
+    sub = 'Next round coming up';
+  } else if (!me?.alive) {
+    title = me ? "You're out" : 'Round in progress';
+    sub = "You're in the next one";
+    quiet = true;
+  }
+  const el = $('#banner');
+  el.hidden = !title;
+  el.classList.toggle('quiet', quiet);
+  el.children[0].textContent = title;
+  el.children[1].textContent = sub;
+  $('#clock').textContent = cur.phase === 'playing' ? `${seconds}s` : '';
+}
+
+let status = { players: 1 };
+function renderStatus() {
+  const { players, host, full, error } = status;
+  $('#status').textContent = error ? 'reconnecting…'
+    : full ? `arena full, you're watching (${players} here)`
+    : `${players} online${host ? ' · hosting' : ''}`;
 }
 
 const arena = joinArena({
   room, id, name, onState,
-  onStatus({ players, host, full, error }) {
-    $('#status').textContent = error ? 'reconnecting…'
-      : full ? `arena full, you're watching (${players} here)`
-      : `${name} · ${players} online${host ? ' · hosting' : ''}`;
+  onStatus(next) {
+    status = next;
+    renderStatus();
   },
 });
 
+const input = $('#name');
+input.value = name;
+input.addEventListener('change', () => {
+  name = cleanName(input.value) || randomName;
+  input.value = name;
+  try { localStorage.setItem('snake-name', name); } catch {}
+  arena.rename(name);
+});
+input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+$('main').addEventListener('pointerdown', () => input.blur());
+
 function renderList(el, rows) {
-  el.replaceChildren(...rows.map(({ label, value, color, me }) => {
+  el.replaceChildren(...rows.map(({ label, value, color, me, out }) => {
     const li = document.createElement('li');
     const a = document.createElement('span');
     const b = document.createElement('span');
     a.textContent = label;
     b.textContent = value;
     if (color) a.style.color = color;
-    if (me) li.className = 'me';
+    li.classList.toggle('me', !!me);
+    li.classList.toggle('out', !!out);
     li.append(a, b);
     return li;
   }));
@@ -59,7 +113,7 @@ function renderLive() {
   renderList($('#live'), [...cur.snakes]
     .sort((a, b) => b.score - a.score)
     .slice(0, 5)
-    .map((s) => ({ label: s.id === id ? `${s.name} (you)` : s.name, value: s.score, color: COLORS[s.c % 8], me: s.id === id })));
+    .map((s) => ({ label: s.id === id ? `${s.name} (you)` : s.name, value: s.score, color: COLORS[s.c % 8], me: s.id === id, out: !s.alive })));
 }
 
 async function loadBest() {
@@ -86,7 +140,7 @@ function send(dir) {
 
 const KEYS = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3, w: 0, d: 1, s: 2, a: 3 };
 addEventListener('keydown', (e) => {
-  if (e.key in KEYS) {
+  if (e.target !== input && e.key in KEYS) {
     e.preventDefault();
     send(KEYS[e.key]);
   }
@@ -99,7 +153,7 @@ addEventListener('pointermove', (e) => {
   if (!touch) return;
   const dx = e.clientX - touch[0];
   const dy = e.clientY - touch[1];
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
   send(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0));
   touch = [e.clientX, e.clientY]; // allows chaining turns in one drag
 });

@@ -16,15 +16,18 @@
     <h1>Snake<span>Arena</span></h1>
     <div id="status">connecting…</div>
   </header>
-  <p id="tagline">Live multiplayer snake. Send a friend the link and make them crash.</p>
+  <p id="tagline">Live multiplayer snake. Last one standing wins. Send a friend the link.</p>
+  <label id="who">Your name <input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done"></label>
   <main>
     <canvas id="board" aria-label="Snake arena"></canvas>
     <canvas id="labels"></canvas>
     <div id="feed" aria-live="polite"></div>
+    <div id="clock"></div>
+    <div id="banner" hidden><strong></strong><span></span></div>
     <div id="hint">Swipe or use arrow keys to take control</div>
   </main>
   <section id="panels">
-    <div><h2>Live now</h2><ol id="live"></ol></div>
+    <div><h2>This round</h2><ol id="live"></ol></div>
     <div><h2>All-time best</h2><ol id="best"></ol></div>
   </section>
   <script type="module" src="main.js"></script>
