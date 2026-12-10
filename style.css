@@ -23,3 +23,6 @@ ol { list-style: none; font-size: 13px; }
 li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
 li.me { font-weight: 700; }
 li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#labels { position: absolute; inset: 0; pointer-events: none; border-color: transparent; }
+#feed { position: absolute; top: 8px; left: 8px; font-size: 12px; pointer-events: none; }
+#feed div { background: #020617cc; border-radius: 6px; padding: 3px 8px; margin-bottom: 3px; width: max-content; }
