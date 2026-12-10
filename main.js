@@ -1,6 +1,7 @@
 import { joinArena, supabase } from './net.js';
 import { createRenderer, COLORS } from './render.js';
-import { TICK_MS } from './game.js';
+import { TICK_MS, ROUND_TICKS } from './game.js';
+import { crashLine } from './words.js';
 
 const ANIMALS = ['Cobra', 'Mamba', 'Viper', 'Python', 'Adder', 'Boa', 'Krait', 'Racer'];
 
@@ -18,8 +19,7 @@ let cur = null;
 
 function announce(e) {
   const li = document.createElement('div');
-  const who = e.id === id ? 'You' : e.name;
-  li.textContent = e.by ? `${e.id === id ? 'You' : e.name} crashed into ${e.by}` : `${who} crashed`;
+  li.textContent = crashLine(e, id, name, cur.tick);
   $('#feed').prepend(li);
   while ($('#feed').children.length > 3) $('#feed').lastChild.remove();
   setTimeout(() => li.remove(), 3500);
@@ -50,10 +50,12 @@ function renderBanner() {
   let quiet = false; // sits at the top so the game stays visible
   if (cur.phase === 'countdown') {
     title = seconds;
-    sub = 'Last snake standing wins';
+    sub = 'Last noodle standing wins';
   } else if (cur.phase === 'over') {
-    title = !cur.winner ? 'Draw!' : cur.winner.id === id ? 'You win! 🏆' : `${cur.winner.name} wins! 🏆`;
-    sub = 'Next round coming up';
+    title = !cur.winner ? 'Everybody bonked!' : cur.winner.id === id ? 'YOU ARE' : `${cur.winner.name} IS`;
+    sub = cur.winner ? 'THE SUPREME NOODLE 👑' : 'No noodle survived';
+  } else if (me?.alive && ROUND_TICKS - cur.timer < 8) {
+    title = 'SSSLITHER!';
   } else if (!me?.alive) {
     title = me ? "You're out" : 'Round in progress';
     sub = "You're in the next one";
@@ -62,6 +64,8 @@ function renderBanner() {
   const el = $('#banner');
   el.hidden = !title;
   el.classList.toggle('quiet', quiet);
+  el.classList.toggle('win', cur.phase === 'over' && !!cur.winner);
+  $('#feed').hidden = cur.phase === 'over';
   el.children[0].textContent = title;
   el.children[1].textContent = sub;
   $('#clock').textContent = cur.phase === 'playing' ? `${seconds}s` : '';

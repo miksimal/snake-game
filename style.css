@@ -43,3 +43,6 @@ li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: no
 #banner.quiet { justify-content: flex-start; padding-top: 28px; }
 #banner.quiet strong { font-size: 22px; }
 li.out { opacity: 0.4; }
+#banner.win { justify-content: flex-start; padding-top: 14px; }
+#banner.win strong { font-size: 26px; }
+#banner.win span { font-size: 22px; font-weight: 800; color: #facc15; }

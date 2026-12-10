@@ -3,8 +3,8 @@ export const SIZE = 30;
 export const TICK_MS = 120;
 const ticks = (seconds) => Math.round((seconds * 1000) / TICK_MS);
 export const COUNTDOWN_TICKS = ticks(3);
-const ROUND_TICKS = ticks(60); // time limit, so late joiners never wait long
-const OVER_TICKS = ticks(4);
+export const ROUND_TICKS = ticks(60); // time limit, so late joiners never wait long
+const OVER_TICKS = ticks(5);
 const WIN_BONUS = 10;
 const START_LEN = 3;
 const FOOD_COUNT = 8;
@@ -13,7 +13,7 @@ const MIN_SNAKES = 4; // bots top the arena up to this
 const SLOTS = [[4, 6, 1], [25, 23, 3], [23, 4, 2], [6, 25, 0], [4, 18, 1], [25, 11, 3], [11, 4, 2], [18, 25, 0]];
 export const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // up, right, down, left
 
-const BOT_NAMES = ['Byte', 'Nibbles', 'Noodle', 'Fang'];
+const BOT_NAMES = ['Danger Noodle', 'Nope Rope', 'Boop Snoot', 'Hissy Fit'];
 const wrap = (v) => (v + SIZE) % SIZE;
 const key = (x, y) => y * SIZE + x;
 const next = ([x, y], d) => [wrap(x + DIRS[d][0]), wrap(y + DIRS[d][1])];
@@ -188,7 +188,7 @@ function endRoundIfDecided(state, justDied) {
 
   const winner = [...(alive.length ? alive : justDied)].sort((a, b) => b.score - a.score)[0];
   if (winner) winner.score += WIN_BONUS;
-  state.winner = winner ? { id: winner.id, name: winner.name } : null;
+  state.winner = winner ? { id: winner.id, name: winner.name, c: winner.c } : null;
   state.phase = 'over';
   state.timer = OVER_TICKS;
   state.events.push({ type: 'end', id: winner?.id });
