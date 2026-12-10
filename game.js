@@ -67,7 +67,7 @@ export function syncPlayers(state, players) {
   for (const p of missing) addSnake(state, p);
   for (let i = 0; bots().length < wantBots; i++) {
     const id = `bot-${i}`;
-    if (!bots().some((b) => b.id === id)) addSnake(state, { id, name: BOT_NAMES[i], bot: true });
+    if (!bots().some((b) => b.id === id)) addSnake(state, { id, name: `${BOT_NAMES[i]} (bot)`, bot: true });
   }
 }
 
