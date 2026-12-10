@@ -1,6 +1,6 @@
 // three.js view of the game state. Reads state, never changes it.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
-import { SIZE, TICK_MS, DIRS } from './game.js';
+import { SIZE, TICK_MS, DIRS, leaders } from './game.js';
 
 export const COLORS = ['#4ade80', '#38bdf8', '#facc15', '#c084fc', '#fb923c', '#f472b6', '#2dd4bf', '#f87171'];
 const MAX_SEGMENTS = 500; // per colour
@@ -150,6 +150,7 @@ export function createRenderer(canvas, labels, myId) {
       const t = Math.min(1, (now - curAt) / TICK_MS);
       const lerp = (a, b) => (Math.abs(a - b) > 1 ? b : a + (b - a) * t); // don't sweep across on wrap
 
+      const crowned = leaders(cur);
       for (const s of cur.snakes) {
         if (!s.alive) continue;
         const old = prev?.snakes.find((o) => o.id === s.id && o.alive);
@@ -183,7 +184,13 @@ export function createRenderer(canvas, labels, myId) {
         ctx.font = `700 ${(mine ? 13 : 11) * devicePixelRatio}px system-ui`;
         ctx.textAlign = 'center';
         ctx.fillStyle = mine ? '#ffffff' : '#cbd5e1';
-        ctx.fillText(mine ? 'YOU' : s.name, ((p.x + 1) / 2) * labels.width, ((1 - p.y) / 2) * labels.height);
+        const lx = ((p.x + 1) / 2) * labels.width;
+        const ly = ((1 - p.y) / 2) * labels.height;
+        ctx.fillText(mine ? 'YOU' : s.name, lx, ly);
+        if (crowned.has(s.id)) {
+          ctx.font = `${20 * devicePixelRatio}px system-ui`;
+          ctx.fillText('👑', lx, ly - 14 * devicePixelRatio);
+        }
       }
     }
 

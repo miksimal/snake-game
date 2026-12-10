@@ -18,6 +18,12 @@ const wrap = (v) => (v + SIZE) % SIZE;
 const key = (x, y) => y * SIZE + x;
 const next = ([x, y], d) => [wrap(x + DIRS[d][0]), wrap(y + DIRS[d][1])];
 
+// Whoever has the most points this round (ties share it); they wear the crown.
+export function leaders(state) {
+  const top = Math.max(0, ...state.snakes.map((s) => s.score));
+  return new Set(top ? state.snakes.filter((s) => s.score === top).map((s) => s.id) : []);
+}
+
 export const createState = () => ({
   tick: 0, phase: 'countdown', timer: COUNTDOWN_TICKS, winner: null,
   snakes: [], food: [], events: [],
