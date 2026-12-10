@@ -11,7 +11,10 @@ const cleanName = (v) => v.trim().slice(0, 14);
 let saved = '';
 try { saved = cleanName(localStorage.getItem('snake-name') ?? ''); } catch {}
 let name = saved || randomName;
-const room = new URLSearchParams(location.search).get('room') || 'main';
+const params = new URLSearchParams(location.search);
+const room = params.get('room') || 'main';
+// For testing the queue: ?room=test&seats=1. Ignored in the main arena.
+const seats = room !== 'main' && Number(params.get('seats')) || undefined;
 
 const $ = (s) => document.querySelector(s);
 const view = createRenderer($('#board'), $('#labels'), id);
@@ -86,7 +89,7 @@ function renderStatus() {
 }
 
 const arena = joinArena({
-  room, id, name, onState,
+  room, id, name, onState, seats,
   onStatus(next) {
     status = next;
     renderStatus();

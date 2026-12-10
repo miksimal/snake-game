@@ -11,7 +11,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 export const MAX_PLAYERS = 6;
 const SILENCE_MS = 2000; // how long a host may go quiet before the next player takes over
 
-export function joinArena({ room, id, name, onState, onStatus }) {
+export function joinArena({ room, id, name, onState, onStatus, seats = MAX_PLAYERS }) {
   const lobby = supabase.channel(`lobby:${room}`, { config: { presence: { key: id } } });
 
   let state = createState();
@@ -29,7 +29,7 @@ export function joinArena({ room, id, name, onState, onStatus }) {
   const key = (p) => `${p.id}:${p.joinedAt}`;
 
   const present = () => players.filter((p) => !silent.has(key(p)));
-  const seated = () => present().slice(0, MAX_PLAYERS);
+  const seated = () => present().slice(0, seats);
   const isHost = () => hostId === id;
 
   function stopHosting() {
@@ -107,7 +107,7 @@ export function joinArena({ room, id, name, onState, onStatus }) {
   function elect() {
     const line = present();
     const place = line.findIndex((p) => p.id === id); // -1 while hidden or not yet listed
-    const queue = place >= MAX_PLAYERS ? place - MAX_PLAYERS + 1 : 0;
+    const queue = place >= seats ? place - seats + 1 : 0;
     const playing = place >= 0 && !queue;
     hostId = line[0]?.id ?? null;
     useGame(playing);
