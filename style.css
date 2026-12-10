@@ -5,7 +5,7 @@ body {
   padding: max(10px, env(safe-area-inset-top)) 10px 10px;
   overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none;
 }
-header, main, #panels { width: min(100%, 68vh, 620px); }
+header, #tagline, main, #panels { width: min(100%, 68vh, 620px); }
 header { display: flex; justify-content: space-between; align-items: baseline; }
 h1 { font-size: 22px; letter-spacing: -0.02em; }
 h1 span { color: #4ade80; margin-left: 5px; }
@@ -26,3 +26,4 @@ li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: no
 #labels { position: absolute; inset: 0; pointer-events: none; border-color: transparent; }
 #feed { position: absolute; top: 8px; left: 8px; font-size: 12px; pointer-events: none; }
 #feed div { background: #020617cc; border-radius: 6px; padding: 3px 8px; margin-bottom: 3px; width: max-content; }
+#tagline { font-size: 13px; color: #94a3b8; }
