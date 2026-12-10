@@ -1,4 +1,4 @@
-import { joinArena } from './net.js';
+import { joinArena, supabase } from './net.js';
 import { SIZE, TICK_MS } from './game.js';
 
 const COLORS = ['#4ade80', '#38bdf8', '#facc15', '#c084fc', '#fb923c', '#f472b6', '#2dd4bf', '#f87171'];
@@ -22,6 +22,10 @@ function onState(state) {
   cur = copy;
   curAt = performance.now();
   renderLive();
+  // Each player saves their own run when their snake dies.
+  for (const e of copy.events) {
+    if (e.type === 'death' && e.id === id && e.score > 0) saveScore(e.score);
+  }
 }
 
 const arena = joinArena({
@@ -53,6 +57,22 @@ function renderLive() {
     .slice(0, 5)
     .map((s) => ({ label: s.id === id ? `${s.name} (you)` : s.name, value: s.score, color: COLORS[s.c % 8], me: s.id === id })));
 }
+
+async function loadBest() {
+  const { data, error } = await supabase
+    .from('snake_scores').select('name, score').order('score', { ascending: false }).limit(5);
+  if (error) return console.error(error);
+  renderList($('#best'), data.map((r) => ({ label: r.name, value: r.score, me: r.name === name })));
+}
+
+async function saveScore(score) {
+  const { error } = await supabase.from('snake_scores').insert({ name, score });
+  if (error) console.error(error);
+  else loadBest();
+}
+
+loadBest();
+setInterval(loadBest, 15000);
 
 // Input: arrows / WASD on desktop, swipe anywhere on phones.
 function send(dir) {
