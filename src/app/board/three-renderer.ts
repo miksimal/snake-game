@@ -1,13 +1,37 @@
 // three.js view of the game state. Reads state, never changes it.
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
-import { SIZE, TICK_MS, DIRS, DONUT, CHILLI, GHOST } from './game.js';
-import { emoji } from './emoji.js';
-import { createParty } from './party.js';
+import * as THREE from 'three';
+import {
+  CHILLI,
+  DIRS,
+  DONUT,
+  GHOST,
+  SIZE,
+  TICK_MS,
+  type Cell,
+  type GameState,
+  type TreatKind,
+} from '../core/game';
+import { COLORS } from '../core/colors';
+import { emoji } from './emoji';
+import { createParty } from './party';
+const MAX_SEGMENTS = 500;
 
-export const COLORS = ['#4ade80', '#38bdf8', '#facc15', '#c084fc', '#fb923c', '#f472b6', '#2dd4bf', '#f87171'];
-const MAX_SEGMENTS = 500; // per colour
+export interface GameRenderer {
+  update(state: GameState): void;
+  destroy(): void;
+}
 
-export function createRenderer(canvas, labels, myId) {
+interface Spark {
+  mesh: THREE.Mesh;
+  v: THREE.Vector3;
+  life: number;
+}
+
+export function createRenderer(
+  canvas: HTMLCanvasElement,
+  labels: HTMLCanvasElement,
+  myId: string,
+): GameRenderer {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const scene = new THREE.Scene();
@@ -16,7 +40,12 @@ export function createRenderer(canvas, labels, myId) {
   // Tilted camera, pulled back until the whole board fits.
   const camera = new THREE.PerspectiveCamera(36, 1, 1, 200);
   const half = SIZE / 2;
-  const corners = [[-half, -half], [half, -half], [-half, half], [half, half]];
+  const corners: [number, number][] = [
+    [-half, -half],
+    [half, -half],
+    [-half, half],
+    [half, half],
+  ];
   for (let dist = 30; dist < 120; dist += 0.5) {
     camera.position.set(0, dist * 0.9, dist * 0.44);
     camera.lookAt(0, 0, 1);
@@ -34,7 +63,10 @@ export function createRenderer(canvas, labels, myId) {
   sun.position.set(-10, 25, 12);
   scene.add(sun);
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), new THREE.MeshStandardMaterial({ color: '#131c33' }));
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(SIZE, SIZE),
+    new THREE.MeshStandardMaterial({ color: '#131c33' }),
+  );
   floor.rotation.x = -Math.PI / 2;
   scene.add(floor);
   const grid = new THREE.GridHelper(SIZE, SIZE, '#26335c', '#1d2745');
@@ -47,14 +79,20 @@ export function createRenderer(canvas, labels, myId) {
   edge.position.y = 0.3;
   scene.add(edge);
 
-  function pool(geometry, material, count) {
+  function pool(geometry: THREE.BufferGeometry, material: THREE.Material, count: number) {
     const mesh = new THREE.InstancedMesh(geometry, material, count);
     mesh.frustumCulled = false;
     mesh.count = 0;
     scene.add(mesh);
     return mesh;
   }
-  const glow = (color, strength) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: strength, roughness: 0.35 });
+  const glow = (color: string, strength: number) =>
+    new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: strength,
+      roughness: 0.35,
+    });
 
   const sphere = new THREE.SphereGeometry(0.5, 16, 12);
   const bodies = COLORS.map((c) => pool(sphere, glow(c, 0.35), MAX_SEGMENTS));
@@ -65,9 +103,23 @@ export function createRenderer(canvas, labels, myId) {
     scene.add(sprite);
     return sprite;
   });
-  const spooky = pool(sphere, new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#a5b4fc', emissiveIntensity: 0.5, transparent: true, opacity: 0.4 }), MAX_SEGMENTS);
+  const spooky = pool(
+    sphere,
+    new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      emissive: '#a5b4fc',
+      emissiveIntensity: 0.5,
+      transparent: true,
+      opacity: 0.4,
+    }),
+    MAX_SEGMENTS,
+  );
   const SNACKS = ['🍕', '🍓', '🌮', '🍎', '🥨'];
-  const TREATS = { [DONUT]: ['🍩', '#ffd23f'], [CHILLI]: ['🌶️', '#ff5a36'], [GHOST]: ['👻', '#a5b4fc'] };
+  const TREATS: Partial<Record<TreatKind, [string, string]>> = {
+    [DONUT]: ['🍩', '#ffd23f'],
+    [CHILLI]: ['🌶️', '#ff5a36'],
+    [GHOST]: ['👻', '#a5b4fc'],
+  };
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.85, 1.1, 32),
     new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }),
@@ -76,7 +128,14 @@ export function createRenderer(canvas, labels, myId) {
   scene.add(ring);
 
   const dummy = new THREE.Object3D();
-  function place(mesh, x, y, z, scale, spin = 0) {
+  function place(
+    mesh: THREE.InstancedMesh,
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+    spin = 0,
+  ) {
     if (mesh.count >= mesh.instanceMatrix.count) return;
     dummy.position.set(x, y, z);
     dummy.scale.setScalar(scale);
@@ -92,30 +151,35 @@ export function createRenderer(canvas, labels, myId) {
   let zoom = 0;
   let nextFirework = 0;
 
-  let prev = null;
-  let cur = null;
+  let prev: GameState | null = null;
+  let cur: GameState | null = null;
   let curAt = 0;
   let shake = 0;
-  let sparks = [];
+  let sparks: Spark[] = [];
   const sparkGeometry = new THREE.BoxGeometry(0.3, 0.3, 0.3);
-  const world = (v) => v - half + 0.5;
+  const world = (v: number) => v - half + 0.5;
 
-  const sparkMaterials = new Map();
-  function burst(cells, color, height = 0.5) {
-    if (!sparkMaterials.has(color)) sparkMaterials.set(color, new THREE.MeshBasicMaterial({ color }));
-    const material = sparkMaterials.get(color);
+  const sparkMaterials = new Map<string, THREE.MeshBasicMaterial>();
+  function burst(cells: Cell[], color: string, height = 0.5) {
+    if (!sparkMaterials.has(color))
+      sparkMaterials.set(color, new THREE.MeshBasicMaterial({ color }));
+    const material = sparkMaterials.get(color)!;
     for (const [x, y] of cells.slice(0, 30)) {
       for (let i = 0; i < 4; i++) {
         const mesh = new THREE.Mesh(sparkGeometry, material);
         mesh.position.set(world(x), height, world(y));
         scene.add(mesh);
-        const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8 + 0.2, Math.random() - 0.5).multiplyScalar(9);
+        const v = new THREE.Vector3(
+          Math.random() - 0.5,
+          Math.random() * 0.8 + 0.2,
+          Math.random() - 0.5,
+        ).multiplyScalar(9);
         sparks.push({ mesh, v, life: 0.7 + Math.random() * 0.4 });
       }
     }
   }
 
-  function update(state) {
+  function update(state: GameState) {
     prev = cur;
     cur = state;
     curAt = performance.now();
@@ -126,12 +190,17 @@ export function createRenderer(canvas, labels, myId) {
     }
   }
 
-  const ctx = labels.getContext('2d');
+  const labelContext = labels.getContext('2d');
+  if (!labelContext) throw new Error('2D canvas is unavailable');
+  const ctx: CanvasRenderingContext2D = labelContext;
   let width = 0;
   let last = performance.now();
+  let raf = 0;
+  let destroyed = false;
 
-  function frame(now) {
-    requestAnimationFrame(frame);
+  function frame(now: number) {
+    if (destroyed) return;
+    raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (canvas.clientWidth !== width) {
@@ -165,17 +234,20 @@ export function createRenderer(canvas, labels, myId) {
     for (const sprite of snacks) sprite.visible = false;
 
     if (winner) {
-      party.frame(dt, place, bodies[winner.c % 8], eyes, pupils, (cur.round ?? 0) % 3);
+      party.frame(dt, place, bodies[winner.c % 8], eyes, pupils, (cur?.round ?? 0) % 3);
       if (now > nextFirework) {
         nextFirework = now + 350;
-        const cell = [4 + Math.random() * 22, 3 + Math.random() * 14];
+        const cell: Cell = [4 + Math.random() * 22, 3 + Math.random() * 14];
         burst([cell, cell, cell], COLORS[Math.floor(Math.random() * 8)], 7 + Math.random() * 6);
       }
     } else if (cur) {
       party.hide();
       cur.food.slice(0, snacks.length).forEach(([x, y, kind], i) => {
         const sprite = snacks[i];
-        const [char, halo] = TREATS[kind] ?? [SNACKS[(x * 7 + y) % SNACKS.length]];
+        const [char, halo] = (kind && TREATS[kind]) || [
+          SNACKS[(x * 7 + y) % SNACKS.length],
+          undefined,
+        ];
         sprite.material = emoji(char, halo);
         sprite.position.set(world(x), 0.8 + 0.15 * Math.sin(now / 250 + x), world(y));
         sprite.scale.setScalar(kind ? 2.6 + 0.25 * Math.sin(now / 150) : 1.35);
@@ -184,12 +256,12 @@ export function createRenderer(canvas, labels, myId) {
 
       // Interpolate between the last two ticks so movement looks smooth.
       const t = Math.min(1, (now - curAt) / TICK_MS);
-      const lerp = (a, b) => (Math.abs(a - b) > 2.5 ? b : a + (b - a) * t); // don't sweep across on wrap
+      const lerp = (a: number, b: number) => (Math.abs(a - b) > 2.5 ? b : a + (b - a) * t);
 
       for (const s of cur.snakes) {
         if (!s.alive) continue;
         const old = prev?.snakes.find((o) => o.id === s.id && o.alive);
-        const pts = s.b.map(([x, y], i) => {
+        const pts = s.b.map(([x, y], i): [number, number] => {
           const from = old?.b[i] ?? old?.b[old.b.length - 1] ?? [x, y];
           return [world(lerp(from[0], x)), world(lerp(from[1], y))];
         });
@@ -199,9 +271,10 @@ export function createRenderer(canvas, labels, myId) {
         pts.forEach(([x, z], i) => {
           const taper = i === 0 ? 1.25 : Math.max(0.7, 1.05 - i * 0.012);
           place(mesh, x, 0.5, z, taper);
-          // A half-way bead makes the body read as one continuous snake.
           const n = pts[i + 1];
-          if (n && Math.abs(n[0] - x) <= 1.5 && Math.abs(n[1] - z) <= 1.5) place(mesh, (x + n[0]) / 2, 0.5, (z + n[1]) / 2, taper * 0.95);
+          if (n && Math.abs(n[0] - x) <= 1.5 && Math.abs(n[1] - z) <= 1.5) {
+            place(mesh, (x + n[0]) / 2, 0.5, (z + n[1]) / 2, taper * 0.95);
+          }
         });
         const [hx, hz] = pts[0];
         const [dx, dz] = DIRS[s.d];
@@ -235,7 +308,14 @@ export function createRenderer(canvas, labels, myId) {
     for (const mesh of [...bodies, eyes, pupils, spooky]) mesh.instanceMatrix.needsUpdate = true;
     renderer.render(scene, camera);
   }
-  requestAnimationFrame(frame);
+  raf = requestAnimationFrame(frame);
 
-  return { update };
+  return {
+    update,
+    destroy() {
+      destroyed = true;
+      cancelAnimationFrame(raf);
+      renderer.dispose();
+    },
+  };
 }

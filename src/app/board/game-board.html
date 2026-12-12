@@ -1,0 +1,19 @@
+<main>
+  <canvas #board id="board" aria-label="Snake arena"></canvas>
+  <canvas #labels id="labels"></canvas>
+  <div id="feed" aria-live="polite" [hidden]="state()?.phase === 'over'">
+    @for (item of feed(); track item.key) {
+      <div>{{ item.text }}</div>
+    }
+  </div>
+  <div id="clock">{{ clock() }}</div>
+  @if (banner(); as message) {
+    <div id="banner" [class.quiet]="message.quiet" [class.win]="message.win">
+      <strong>{{ message.title }}</strong>
+      <span>{{ message.sub }}</span>
+    </div>
+  }
+  @if (!hintHidden()) {
+    <div id="hint">Swipe anywhere or use arrow keys</div>
+  }
+</main>
