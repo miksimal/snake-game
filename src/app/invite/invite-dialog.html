@@ -1,0 +1,11 @@
+<button id="invite" type="button" (click)="open()">Invite 📲</button>
+
+<dialog #dialog id="share" (click)="close()">
+  <div class="sheet" (click)="$event.stopPropagation()">
+    <h2>Scan to join</h2>
+    <canvas #qr id="qr" aria-label="QR code for this arena"></canvas>
+    <p id="link">{{ shortUrl() }}</p>
+    <button id="send" type="button" (click)="send()">{{ sendLabel() }}</button>
+    <button id="close" type="button" (click)="close()">Back to the game</button>
+  </div>
+</dialog>

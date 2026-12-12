@@ -1,12 +1,31 @@
 // The winner moment: a giant dancing snake, a falling crown, confetti and fireworks.
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
-import { emoji } from './emoji.js';
+import * as THREE from 'three';
+import { emoji } from './emoji';
 
 const CONFETTI = 260;
+type Place = (
+  mesh: THREE.InstancedMesh,
+  x: number,
+  y: number,
+  z: number,
+  scale: number,
+  spin?: number,
+) => void;
 
 function makeCrown() {
-  const gold = new THREE.MeshStandardMaterial({ color: '#ffd23f', emissive: '#b7791f', emissiveIntensity: 0.6, metalness: 0.4, roughness: 0.3, side: THREE.DoubleSide });
-  const gem = new THREE.MeshStandardMaterial({ color: '#fb7185', emissive: '#fb7185', emissiveIntensity: 0.8 });
+  const gold = new THREE.MeshStandardMaterial({
+    color: '#ffd23f',
+    emissive: '#b7791f',
+    emissiveIntensity: 0.6,
+    metalness: 0.4,
+    roughness: 0.3,
+    side: THREE.DoubleSide,
+  });
+  const gem = new THREE.MeshStandardMaterial({
+    color: '#fb7185',
+    emissive: '#fb7185',
+    emissiveIntensity: 0.8,
+  });
   const crown = new THREE.Group();
   crown.add(new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.3, 0.9, 32, 1, true), gold));
   for (let i = 0; i < 6; i++) {
@@ -21,7 +40,8 @@ function makeCrown() {
 }
 
 function makeRocket() {
-  const paint = (color, glow = 0.25) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: glow });
+  const paint = (color: string, glow = 0.25) =>
+    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: glow });
   const rocket = new THREE.Group();
   const hull = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2, 5, 32), paint('#e2e8f0'));
   hull.position.y = 2.5;
@@ -37,21 +57,33 @@ function makeRocket() {
   flame.rotation.x = Math.PI;
   flame.position.y = -2;
   rocket.add(flame);
-  rocket.userData.flame = flame;
+  rocket.userData['flame'] = flame;
   return rocket;
 }
 
 function makeDisco() {
   const ball = new THREE.Mesh(
     new THREE.IcosahedronGeometry(2, 2),
-    new THREE.MeshStandardMaterial({ color: '#e2e8f0', emissive: '#64748b', metalness: 0.8, roughness: 0.15, flatShading: true }),
+    new THREE.MeshStandardMaterial({
+      color: '#e2e8f0',
+      emissive: '#64748b',
+      metalness: 0.8,
+      roughness: 0.15,
+      flatShading: true,
+    }),
   );
-  const lights = ['#f472b6', '#38bdf8', '#facc15'].map((color) => new THREE.PointLight(color, 300, 40));
+  const lights = ['#f472b6', '#38bdf8', '#facc15'].map(
+    (color) => new THREE.PointLight(color, 300, 40),
+  );
   return { ball, lights };
 }
 
 function makeShades() {
-  const black = new THREE.MeshStandardMaterial({ color: '#05070f', roughness: 0.15, metalness: 0.6 });
+  const black = new THREE.MeshStandardMaterial({
+    color: '#05070f',
+    roughness: 0.15,
+    metalness: 0.6,
+  });
   const shades = new THREE.Group();
   for (const x of [-0.85, 0, 0.85]) {
     const part = new THREE.Mesh(new THREE.BoxGeometry(x ? 1.3 : 0.6, x ? 0.8 : 0.15, 0.2), black);
@@ -61,7 +93,15 @@ function makeShades() {
   return shades;
 }
 
-export function createParty(scene) {
+interface ConfettiBit {
+  x: number;
+  y: number;
+  z: number;
+  fall: number;
+  spin: number;
+}
+
+export function createParty(scene: THREE.Scene) {
   const rocket = makeRocket();
   const disco = makeDisco();
   const shades = makeShades();
@@ -70,27 +110,36 @@ export function createParty(scene) {
     sprite.scale.setScalar(1.8);
     return sprite;
   });
-  const extras = [rocket, shades, disco.ball, ...disco.lights, ...food];
+  const extras: THREE.Object3D[] = [rocket, shades, disco.ball, ...disco.lights, ...food];
   scene.add(...extras);
   const crown = makeCrown();
-  const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 1.6), new THREE.MeshBasicMaterial({ color: '#f43f5e' }));
+  const tongue = new THREE.Mesh(
+    new THREE.BoxGeometry(0.35, 0.12, 1.6),
+    new THREE.MeshBasicMaterial({ color: '#f43f5e' }),
+  );
   const confetti = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(0.45, 0.7),
     new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
     CONFETTI,
   );
   confetti.frustumCulled = false;
-  const hues = ['#facc15', '#fb7185', '#38bdf8', '#4ade80', '#c084fc', '#ffffff'].map((c) => new THREE.Color(c));
-  const bits = Array.from({ length: CONFETTI }, (_, i) => {
+  const hues = ['#facc15', '#fb7185', '#38bdf8', '#4ade80', '#c084fc', '#ffffff'].map(
+    (c) => new THREE.Color(c),
+  );
+  const bits: ConfettiBit[] = Array.from({ length: CONFETTI }, (_, i) => {
     confetti.setColorAt(i, hues[i % hues.length]);
     return { x: 0, y: 0, z: 0, fall: 0, spin: 0 };
   });
   scene.add(crown, tongue, confetti);
   const dummy = new THREE.Object3D();
-  const reset = (b, height) => Object.assign(b, {
-    x: (Math.random() - 0.5) * 24, y: height, z: (Math.random() - 0.5) * 18,
-    fall: 3 + Math.random() * 4, spin: Math.random() * 6,
-  });
+  const reset = (b: ConfettiBit, height: number) =>
+    Object.assign(b, {
+      x: (Math.random() - 0.5) * 24,
+      y: height,
+      z: (Math.random() - 0.5) * 18,
+      fall: 3 + Math.random() * 4,
+      spin: Math.random() * 6,
+    });
 
   let age = 0;
   let on = false;
@@ -101,27 +150,37 @@ export function createParty(scene) {
   hide();
 
   // Each show places the winner's snake and returns where its head is.
-  function dance(place, body) {
+  function dance(place: Place, body: THREE.InstancedMesh): [number, number] {
     const sway = Math.sin(age * 5) * 1.3;
     const headY = 7 + Math.abs(Math.sin(age * 5)) * 0.7;
     for (let i = 1; i < 44; i++) {
       const a = i * 0.34 + age * 2.2;
       const r = Math.min(i * 0.45, 4.6);
       const y = Math.max(1, headY - i * 0.27) + Math.sin(age * 8 - i * 0.6) * 0.3;
-      const blend = Math.max(0, 1 - i / 8); // neck follows the head
-      place(body, Math.cos(a) * r + sway * blend, y, Math.sin(a) * r, Math.max(1.1, 2.4 - i * 0.03));
+      const blend = Math.max(0, 1 - i / 8);
+      place(
+        body,
+        Math.cos(a) * r + sway * blend,
+        y,
+        Math.sin(a) * r,
+        Math.max(1.1, 2.4 - i * 0.03),
+      );
     }
     return [sway, headY];
   }
 
   // The winner blasts off, coiled round a rocket.
-  function liftoff(place, body) {
+  function liftoff(place: Place, body: THREE.InstancedMesh): [number, number] {
     const climb = Math.min(3, Math.max(0, age - 1) ** 2 * 0.8);
     const rumble = Math.sin(age * 60) * (age < 1.4 ? 0.2 : 0.05);
     rocket.visible = true;
     rocket.position.set(rumble, 0.8 + climb, 0);
     rocket.scale.setScalar(0.75);
-    rocket.userData.flame.scale.set(1, 0.4 + Math.random() * 0.4 + Math.min(1, age) * 0.5, 1);
+    (rocket.userData['flame'] as THREE.Mesh).scale.set(
+      1,
+      0.4 + Math.random() * 0.4 + Math.min(1, age) * 0.5,
+      1,
+    );
     for (let i = 0; i < 40; i++) {
       const a = i * 0.45 + age * 3;
       place(body, rumble + Math.cos(a) * 1.9, climb + 4.2 - i * 0.09, Math.sin(a) * 1.9, 1.1);
@@ -130,7 +189,7 @@ export function createParty(scene) {
   }
 
   // Sunglasses, disco ball and a rain of snacks.
-  function discoDance(place, body) {
+  function discoDance(place: Place, body: THREE.InstancedMesh): [number, number] {
     const headY = 5 + Math.abs(Math.sin(age * 6)) * 1.4;
     const headX = Math.sin(age * 3) * 2;
     for (let i = 1; i < 36; i++) {
@@ -147,15 +206,25 @@ export function createParty(scene) {
     });
     food.forEach((sprite, i) => {
       sprite.visible = true;
-      sprite.position.set(((i * 7.3) % 24) - 12, 18 - ((age * (4 + (i % 4)) + i * 1.9) % 18), ((i * 3.7) % 14) - 7);
+      sprite.position.set(
+        ((i * 7.3) % 24) - 12,
+        18 - ((age * (4 + (i % 4)) + i * 1.9) % 18),
+        ((i * 3.7) % 14) - 7,
+      );
     });
     shades.visible = true;
     shades.position.set(headX, headY + 0.7, 2.25);
     return [headX, headY];
   }
 
-  // place(mesh, x, y, z, scale) is the renderer's instancing helper.
-  function frame(dt, place, body, eyes, pupils, show) {
+  function frame(
+    dt: number,
+    place: Place,
+    body: THREE.InstancedMesh,
+    eyes: THREE.InstancedMesh,
+    pupils: THREE.InstancedMesh,
+    show: number,
+  ) {
     if (!on) {
       on = true;
       age = 0;

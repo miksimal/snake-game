@@ -1,0 +1,41 @@
+<header>
+  <h1>Snake<span>Arena</span></h1>
+  <div id="status">{{ statusText() }}</div>
+</header>
+
+<p id="tagline">Live multiplayer snake. Be the last noodle standing and take the crown 👑</p>
+
+<div id="who">
+  <label>
+    Your name
+    <input
+      id="name"
+      autocomplete="nickname"
+      enterkeyhint="done"
+      [formField]="nameForm.name"
+      (change)="commitName()"
+      (keydown.enter)="blurNameInput($event)"
+    />
+  </label>
+  <app-invite-dialog [url]="inviteUrl" />
+</div>
+
+@if (queuePosition(); as queue) {
+  <p id="queue">
+    <strong>🐍 The snake pit is full! You're #{{ queue }} in the slither queue</strong>
+    <span>Sharpen your fangs on some bots. You slither in as soon as a spot opens.</span>
+  </p>
+}
+
+<app-game-board
+  [state]="arena.state()"
+  [myId]="arena.id"
+  [myName]="arena.name()"
+  (steer)="arena.turn($event)"
+  (pointerdown)="blurActiveInput()"
+/>
+
+<section id="panels">
+  <app-score-list title="This round" [rows]="liveRows()" />
+  <app-score-list title="All-time best" [rows]="bestRows()" />
+</section>

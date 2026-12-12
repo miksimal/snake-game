@@ -2,38 +2,79 @@
 //   lobby: Presence only. Everyone is here, in arrival order; that decides seats, queue and host.
 //   game:  Broadcast only. Just the seated players, so people queueing cost no game traffic.
 // The first player is the host: it runs the game and sends the state to the others.
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { createState, syncPlayers, step, turn, TICK_MS } from './game.js';
+import { createClient, type RealtimeChannel } from '@supabase/supabase-js';
+import { SUPABASE_KEY, SUPABASE_URL } from './config';
+import {
+  createState,
+  step,
+  syncPlayers,
+  TICK_MS,
+  turn,
+  type Direction,
+  type GameState,
+  type PlayerInfo,
+} from './game';
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 export const MAX_PLAYERS = 6;
-const SILENCE_MS = 2000; // how long a host may go quiet before the next player takes over
+const SILENCE_MS = 2000;
 
-export function joinArena({ room, id, name, onState, onStatus, seats = MAX_PLAYERS }) {
+export interface ArenaPlayer extends PlayerInfo {
+  joinedAt: number;
+}
+
+export interface ArenaStatus {
+  players: number;
+  host?: boolean;
+  queue?: number;
+  error?: string;
+}
+
+export interface ArenaOptions {
+  room: string;
+  id: string;
+  name: string;
+  seats?: number;
+  onState(state: GameState, practice: boolean): void;
+  onStatus(status: ArenaStatus): void;
+}
+
+export interface ArenaConnection {
+  rename(next: string): void;
+  turn(dir: Direction): void;
+}
+
+export function joinArena({
+  room,
+  id,
+  name,
+  onState,
+  onStatus,
+  seats = MAX_PLAYERS,
+}: ArenaOptions): ArenaConnection {
   const lobby = supabase.channel(`lobby:${room}`, { config: { presence: { key: id } } });
 
   let state = createState();
-  let players = []; // everyone in the lobby, oldest first
-  let hostId = null;
-  let hostTimer = null;
-  let practice = null; // while queueing: { state, timer }
-  let game = null;
+  let players: ArenaPlayer[] = [];
+  let hostId: string | null = null;
+  let hostTimer: ReturnType<typeof setInterval> | null = null;
+  let practice: { state: GameState; timer: ReturnType<typeof setInterval> } | null = null;
+  let game: RealtimeChannel | null = null;
   let gameReady = false;
   let switching = Promise.resolve();
   let joinedAt = Date.now();
   let ready = false;
   let lastStateAt = Date.now();
-  const silent = new Set(); // hosts that stopped sending without leaving
-  const key = (p) => `${p.id}:${p.joinedAt}`;
+  const silent = new Set<string>();
+  const key = (p: ArenaPlayer) => `${p.id}:${p.joinedAt}`;
 
   const present = () => players.filter((p) => !silent.has(key(p)));
   const seated = () => present().slice(0, seats);
   const isHost = () => hostId === id;
 
   function stopHosting() {
-    clearInterval(hostTimer);
+    if (hostTimer) clearInterval(hostTimer);
     hostTimer = null;
   }
 
@@ -42,12 +83,12 @@ export function joinArena({ room, id, name, onState, onStatus, seats = MAX_PLAYE
     syncPlayers(state, here);
     step(state);
     state.host = id;
-    // Alone in the arena there is nobody to tell.
-    if (here.length > 1 && gameReady) game.send({ type: 'broadcast', event: 'state', payload: state });
+    if (here.length > 1 && gameReady)
+      void game?.send({ type: 'broadcast', event: 'state', payload: state });
     onState(state, false);
   }
 
-  function receive({ payload }) {
+  function receive({ payload }: { payload: GameState }) {
     if (isHost()) {
       if (payload.tick <= state.tick) return;
       // We stalled and someone else carried on: follow them and go to the back of the line.
@@ -64,10 +105,12 @@ export function joinArena({ room, id, name, onState, onStatus, seats = MAX_PLAYE
   }
 
   // Channel changes run one at a time, so a rejoin never races the leave before it.
-  function useGame(wanted) {
+  function useGame(wanted: boolean) {
     switching = switching.then(async () => {
       if (wanted && !game) {
-        const channel = supabase.channel(`game:${room}`, { config: { broadcast: { self: false } } });
+        const channel = supabase.channel(`game:${room}`, {
+          config: { broadcast: { self: false } },
+        });
         game = channel;
         channel
           .on('broadcast', { event: 'state' }, receive)
@@ -89,15 +132,18 @@ export function joinArena({ room, id, name, onState, onStatus, seats = MAX_PLAYE
   }
 
   // A private bots-only game on this device while the arena is full.
-  function usePractice(wanted) {
+  function usePractice(wanted: boolean) {
     if (wanted && !practice) {
-      const local = { state: createState() };
+      const local = {
+        state: createState(),
+        timer: null as ReturnType<typeof setInterval> | null,
+      };
       local.timer = setInterval(() => {
         syncPlayers(local.state, [{ id, name }]);
         step(local.state);
         onState(local.state, true);
       }, TICK_MS);
-      practice = local;
+      practice = local as { state: GameState; timer: ReturnType<typeof setInterval> };
     } else if (!wanted && practice) {
       clearInterval(practice.timer);
       practice = null;
@@ -106,7 +152,7 @@ export function joinArena({ room, id, name, onState, onStatus, seats = MAX_PLAYE
 
   function elect() {
     const line = present();
-    const place = line.findIndex((p) => p.id === id); // -1 while hidden or not yet listed
+    const place = line.findIndex((p) => p.id === id);
     const queue = place >= seats ? place - seats + 1 : 0;
     const playing = place >= 0 && !queue;
     hostId = line[0]?.id ?? null;
@@ -121,7 +167,9 @@ export function joinArena({ room, id, name, onState, onStatus, seats = MAX_PLAYE
   }
 
   // Hidden pages leave the line: their timers are too slow to host or play.
-  const track = () => { if (!document.hidden) lobby.track({ name, joinedAt }); };
+  const track = () => {
+    if (!document.hidden) void lobby.track({ name, joinedAt });
+  };
 
   // A locked or disconnected phone can linger in Presence, so watch for silence too.
   // Each player waits a bit longer than the one ahead, so only one takes over.
@@ -140,7 +188,11 @@ export function joinArena({ room, id, name, onState, onStatus, seats = MAX_PLAYE
 
   lobby
     .on('presence', { event: 'sync' }, () => {
-      players = Object.entries(lobby.presenceState())
+      const presence = lobby.presenceState() as Record<
+        string,
+        { name: string; joinedAt: number }[]
+      >;
+      players = Object.entries(presence)
         .map(([pid, metas]) => ({ id: pid, ...metas[metas.length - 1] }))
         .sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id));
       elect();
@@ -148,7 +200,7 @@ export function joinArena({ room, id, name, onState, onStatus, seats = MAX_PLAYE
     .subscribe((status) => {
       ready = status === 'SUBSCRIBED';
       if (ready) track();
-      else onStatus({ error: status });
+      else onStatus({ error: status, players: players.length });
     });
 
   document.addEventListener('visibilitychange', () => {
@@ -158,7 +210,7 @@ export function joinArena({ room, id, name, onState, onStatus, seats = MAX_PLAYE
       usePractice(false);
       useGame(false);
       hostId = null;
-      lobby.untrack();
+      void lobby.untrack();
     } else {
       joinedAt = Date.now();
       track();
@@ -173,7 +225,8 @@ export function joinArena({ room, id, name, onState, onStatus, seats = MAX_PLAYE
     turn(dir) {
       if (practice) turn(practice.state, id, dir);
       else if (isHost()) turn(state, id, dir);
-      else if (gameReady) game.send({ type: 'broadcast', event: 'turn', payload: { id, dir } });
+      else if (gameReady)
+        void game?.send({ type: 'broadcast', event: 'turn', payload: { id, dir } });
     },
   };
 }

@@ -1,0 +1,49 @@
+button {
+  font: 700 14px system-ui;
+  color: #052e16;
+  background: #4ade80;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+#share {
+  margin: auto;
+  width: min(92vw, 380px);
+  padding: 18px;
+  text-align: center;
+  color: #e2e8f0;
+  background: #131c33;
+  border: 1px solid #26335c;
+  border-radius: 16px;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#share::backdrop {
+  background: #020617d9;
+}
+
+#qr {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  background: #fff;
+}
+
+#link {
+  font-size: 12px;
+  color: #94a3b8;
+  overflow-wrap: anywhere;
+}
+
+#close {
+  background: #26335c;
+  color: #e2e8f0;
+}

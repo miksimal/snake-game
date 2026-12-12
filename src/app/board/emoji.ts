@@ -1,14 +1,15 @@
 // Emoji as three.js sprite materials.
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+import * as THREE from 'three';
 
-const cache = new Map();
+const cache = new Map<string, THREE.SpriteMaterial>();
 
-export function emoji(char, halo) {
+export function emoji(char: string, halo?: string) {
   const name = `${char}${halo ?? ''}`;
   if (!cache.has(name)) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 128;
     const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2D canvas is unavailable');
     if (halo) {
       const glow = ctx.createRadialGradient(64, 64, 8, 64, 64, 64);
       glow.addColorStop(0, halo);
@@ -24,5 +25,5 @@ export function emoji(char, halo) {
     map.colorSpace = THREE.SRGBColorSpace;
     cache.set(name, new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false }));
   }
-  return cache.get(name);
+  return cache.get(name)!;
 }

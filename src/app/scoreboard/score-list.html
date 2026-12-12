@@ -1,0 +1,9 @@
+<h2>{{ title() }}</h2>
+<ol>
+  @for (row of rows(); track $index) {
+    <li [class.me]="row.me" [class.out]="row.out">
+      <span [style.color]="row.color ?? null">{{ row.label }}</span>
+      <span>{{ row.value }}</span>
+    </li>
+  }
+</ol>
