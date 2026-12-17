@@ -1,34 +1,28 @@
 import assert from 'node:assert';
-import * as classic from '../../../game.js';
 import { advance, cloneBoard, createState, step, syncPlayers, turn, COUNTDOWN_TICKS, SIZE } from './sim.js';
 
-function seeded(seed) {
-  let s = seed;
-  return () => {
-    s = (s * 16807) % 2147483647;
-    return (s - 1) / 2147483646;
-  };
-}
-
-function digest(mod, seed) {
-  const rand = seeded(seed);
-  const state = mod.createState();
-  const players = [{ id: 'a', name: 'A' }];
-  const out = [];
-  for (let i = 0; i < 400; i++) {
-    mod.syncPlayers(state, players);
-    if (i === 40) mod.turn(state, 'a', 1);
-    mod.step(state, rand);
-    out.push([
-      state.tick, state.phase, state.timer, state.crown ?? '',
-      state.snakes.map((s) => `${s.id}:${s.score}:${s.alive ? 1 : 0}:${s.b.length}:${s.d}`).join(';'),
-      state.food.map((f) => f.join(',')).join(';'),
-    ].join('/'));
+const line = createState();
+const linePlayers = [{ id: 'a', name: 'A' }];
+const lineTick = () => { syncPlayers(line, linePlayers); step(line); };
+for (let i = 0; i < COUNTDOWN_TICKS; i++) lineTick();
+const player = () => line.snakes.find((s) => s.id === 'a');
+const spawn = player().d;
+let held = 0;
+for (let i = 0; i < 80 && player()?.alive && line.phase === 'playing'; i++) {
+  lineTick();
+  if (player()?.alive) {
+    assert.equal(player().d, spawn, 'an unsteered player holds a straight line');
+    held++;
   }
-  return out.join('|');
 }
-
-assert.equal(digest(classic, 99), digest({ createState, syncPlayers, step, turn }, 99), 'v1 rules match the classic arena');
+assert.ok(held > 5, 'the opening of the round is straight');
+assert.ok(line.snakes.some((s) => s.bot), 'bots stay in the arena');
+if (player()?.alive) {
+  const next = (spawn + 1) % 4;
+  turn(line, 'a', next);
+  lineTick();
+  assert.equal(player().d, next, 'only a queued turn changes the player heading');
+}
 
 const state = createState();
 const players = [{ id: 'a', name: 'A' }];

@@ -102,6 +102,7 @@ function renderHud(sample, id) {
   banner.querySelector('strong').textContent = title;
   banner.querySelector('span').textContent = sub;
   $('#clock').textContent = snap.phase === 'playing' ? `${seconds}s` : '';
+  $('#alltime').hidden = snap.phase === 'playing';
   $('#mode').textContent = status.detail;
   list($('#live'), [...snap.snakes].sort((a, b) => b.score - a.score).slice(0, 6).map((s) => ({
     label: `${snap.crown === s.id ? '👑 ' : ''}${s.name}${s.id === id ? ' (you)' : ''}`,

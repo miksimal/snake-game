@@ -1,5 +1,5 @@
-// v1 rules. Copied from the classic arena so this version can change on its own.
-// versions/v1/shared/sim.test.mjs locks the behaviour to game.js until it should diverge.
+// v1 rules. Copied from the classic arena, then changed in two places:
+// a human who has not steered holds their heading, and only bots use the food AI.
 export const SIZE = 30;
 export const TICK_MS = 120;
 const ticks = (seconds) => Math.round((seconds * 1000) / TICK_MS);
@@ -182,7 +182,8 @@ export function step(state, rand = Math.random) {
     if (!s.alive) continue;
     if (s.fast > 0) s.fast--;
     if (s.ghost > 0) s.ghost--;
-    if (s.bot || !state.manual[s.id]) s.d = steer(state, s, taken, rand);
+    // Bots hunt. A human holds their heading until they queue a turn.
+    if (s.bot) s.d = steer(state, s, taken, rand);
     else if (s.q.length) s.d = s.q.shift();
     live.push(s);
   }

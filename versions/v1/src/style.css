@@ -65,7 +65,7 @@ a { color: #86efac; font-size: 12px; }
   left: 50%; bottom: 196px; transform: translateX(-50%); white-space: nowrap;
   background: #f5c451; color: #2a1c05; font-weight: 800; font-size: 13px; padding: 8px 12px; border-radius: 999px;
 }
-#hint[hidden] { display: none; }
+#hint[hidden], #alltime[hidden] { display: none; }
 #turns { left: 50%; bottom: 118px; transform: translateX(-50%); display: flex; gap: 12px; z-index: 3; }
 @media (min-width: 800px) { #turns { display: none; } }
 #turns button {
