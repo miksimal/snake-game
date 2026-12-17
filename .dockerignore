@@ -1,0 +1,10 @@
+node_modules
+dist
+.git
+.vercel
+**/*.md
+supabase
+test.mjs
+versions/v1/src
+versions/v1/index.html
+versions/v1/vite.config.js

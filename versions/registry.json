@@ -1,0 +1,11 @@
+{
+  "versions": [
+    {
+      "id": "v1",
+      "route": "/v1",
+      "title": "First-person 3D arena",
+      "client": "versions/v1",
+      "room": "v1"
+    }
+  ]
+}

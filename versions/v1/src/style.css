@@ -1,0 +1,85 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #070910; color: #e7edf7; font-family: system-ui, sans-serif; overflow: hidden; }
+#view, #labels, #vignette, #flash { position: fixed; inset: 0; width: 100%; height: 100%; }
+#view { display: block; }
+#labels, #vignette, #flash { pointer-events: none; }
+#vignette { background: radial-gradient(ellipse at center, transparent 42%, #05060ecc 100%); }
+#flash { background: #ff3b30; opacity: 0; transition: opacity 80ms linear; }
+#flash.on { opacity: 0.35; }
+#boot {
+  position: fixed; inset: 0; display: grid; place-items: center; background: #070910;
+  z-index: 5; letter-spacing: 0.08em; text-transform: uppercase; color: #94a3b8;
+}
+#boot[hidden] { display: none; }
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+#hud button, #hud input, #hud a { pointer-events: auto; }
+header, footer, #map, #hint, #turns, #feed { position: absolute; }
+header {
+  top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px;
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+}
+h1 { margin: 0; font-size: 18px; letter-spacing: -0.03em; }
+h1 span { color: #f5c451; }
+#mode, #tech, #clock { color: #94a3b8; font-size: 12px; }
+#clock { font: 700 28px/1 system-ui; color: #f8fafc; text-shadow: 0 2px 12px #000; }
+#feed { top: 74px; left: 12px; display: flex; flex-direction: column; gap: 4px; max-width: min(420px, 70vw); }
+#feed div {
+  background: rgba(6, 10, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px; padding: 4px 8px; font-size: 13px;
+}
+#banner {
+  position: absolute; left: 50%; top: 18%; transform: translateX(-50%); text-align: center;
+  text-shadow: 0 2px 16px #000; width: min(90vw, 640px);
+}
+#banner[hidden] { display: none; }
+#banner strong { display: block; font-size: clamp(42px, 8vw, 84px); line-height: 0.95; }
+#banner span { color: #f5c451; font-weight: 700; }
+#banner.quiet strong { font-size: 28px; }
+#map {
+  top: 78px; right: 12px; width: 148px; height: 148px; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: 0 8px 30px #0008;
+}
+footer {
+  left: 12px; bottom: max(12px, env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: flex-end;
+  max-width: min(520px, calc(100vw - 24px));
+}
+.panel {
+  width: min(230px, 42vw); padding: 10px 12px; border-radius: 14px;
+  background: rgba(8, 12, 22, 0.62); border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(8px);
+}
+h2 { margin: 0 0 6px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: #64748b; }
+ol { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+li.me { font-weight: 700; }
+li.out { opacity: 0.45; }
+li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#who { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; color: #94a3b8; font-size: 12px; }
+#name {
+  flex: 1; min-width: 0; font: 700 14px system-ui; color: #f5c451; background: #121826;
+  border: 1px solid #2a3348; border-radius: 8px; padding: 6px 8px;
+}
+a { color: #86efac; font-size: 12px; }
+#hint {
+  left: 50%; bottom: 196px; transform: translateX(-50%); white-space: nowrap;
+  background: #f5c451; color: #2a1c05; font-weight: 800; font-size: 13px; padding: 8px 12px; border-radius: 999px;
+}
+#hint[hidden] { display: none; }
+#turns { left: 50%; bottom: 118px; transform: translateX(-50%); display: flex; gap: 12px; z-index: 3; }
+@media (min-width: 800px) { #turns { display: none; } }
+#turns button {
+  width: 64px; height: 64px; border: 0; border-radius: 18px; font: 700 28px system-ui;
+  color: #07110c; background: rgba(245, 196, 81, 0.92); cursor: pointer;
+}
+@media (max-width: 720px) {
+  footer { right: 12px; }
+  .panel { width: auto; flex: 1; }
+  #map { width: 96px; height: 96px; top: 64px; }
+  #hint { display: none; }
+  #turns {
+    left: 0; right: 0; bottom: auto; top: 42%;
+    transform: none; justify-content: space-between; padding: 0 10px;
+  }
+  #turns button { width: 58px; height: 58px; }
+}

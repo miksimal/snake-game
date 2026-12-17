@@ -1,0 +1,18 @@
+{
+  "name": "snake-arena",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "versions/v1",
+    "server"
+  ],
+  "scripts": {
+    "build": "npm run build -w @snake/v1 && node scripts/assemble-dist.mjs",
+    "dev:v1": "npm run dev -w @snake/v1",
+    "dev:server": "npm run start -w @snake/server",
+    "test": "node test.mjs && node versions/v1/shared/sim.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

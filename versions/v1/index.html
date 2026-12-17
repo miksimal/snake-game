@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Snake Arena v1 — first person</title>
+  <meta name="description" content="First-person 3D snake arena. Eat, grow, and don't get cut off.">
+  <meta name="theme-color" content="#070910">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+  <canvas id="view" aria-label="First-person snake arena"></canvas>
+  <canvas id="labels"></canvas>
+  <div id="vignette"></div>
+  <div id="flash"></div>
+  <div id="boot">Waking the arena…</div>
+  <div id="hud">
+    <header>
+      <div>
+        <h1>Snake Arena <span>v1</span></h1>
+        <div id="mode">Solo arena</div>
+        <div id="tech"></div>
+      </div>
+      <div id="clock"></div>
+    </header>
+    <div id="feed" aria-live="polite"></div>
+    <div id="banner" hidden><strong></strong><span></span></div>
+    <canvas id="map" width="296" height="296" aria-label="Minimap"></canvas>
+    <p id="hint">A / D, arrows, or swipe to turn</p>
+    <div id="turns">
+      <button id="left" type="button" aria-label="Turn left">←</button>
+      <button id="right" type="button" aria-label="Turn right">→</button>
+    </div>
+    <footer>
+      <section class="panel">
+        <h2>This round</h2>
+        <ol id="live"></ol>
+      </section>
+      <section class="panel">
+        <h2>All-time</h2>
+        <div id="who"><input id="name" maxlength="14" autocomplete="nickname" aria-label="Your name"></div>
+        <ol id="best"></ol>
+        <a href="/">Classic top-down arena</a>
+      </section>
+    </footer>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
