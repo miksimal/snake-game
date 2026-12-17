@@ -5,7 +5,8 @@ import { addEnvironment, attachPost } from './post.js';
 
 export const COLORS = ['#4ade80', '#38bdf8', '#facc15', '#c084fc', '#fb923c', '#f472b6', '#2dd4bf', '#f87171'];
 const CELL = 1.65;
-const SPAN = 12;
+const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const SPAN = COARSE ? 10 : 12;
 const YAW = [0, -Math.PI / 2, Math.PI, Math.PI / 2];
 const mod = (v) => ((v % SIZE) + SIZE) % SIZE;
 
@@ -47,7 +48,7 @@ export async function createView(canvas, labels) {
   renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, renderer.backend?.isWebGPUBackend ? 1.5 : 1.25));
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, COARSE ? 1.5 : 2));
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#141824');
@@ -63,7 +64,7 @@ export async function createView(canvas, labels) {
   const sun = new THREE.DirectionalLight('#fff1d6', 2.7);
   sun.position.set(14, 28, 9);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.set(COARSE ? 512 : 1024, COARSE ? 512 : 1024);
   sun.shadow.camera.near = 4;
   sun.shadow.camera.far = 64;
   sun.shadow.camera.left = -26;
@@ -206,8 +207,11 @@ export async function createView(canvas, labels) {
   });
   const bits = [];
 
-  const post = params.get('fx') === '0' ? null : attachPost(renderer, scene, camera);
+  const wantPost = params.get('fx') !== '0';
+  const post = wantPost ? attachPost(renderer, scene, camera, { heavy: !COARSE }) : null;
   const labelCtx = labels.getContext('2d');
+  const labelPoint = new THREE.Vector3();
+  const labelView = new THREE.Vector3();
   const dummy = new THREE.Object3D();
   let yaw = 0;
   let yawReady = false;
@@ -307,8 +311,11 @@ export async function createView(canvas, labels) {
     camera.rotation.y = 0;
     camera.rotation.z = 0;
     const wantFov = fps && me?.fast > 0 ? 90 : 76;
-    camera.fov = damp(camera.fov, wantFov, 3.5, dt);
-    camera.updateProjectionMatrix();
+    if (Math.abs(camera.fov - wantFov) > 0.05) {
+      camera.fov = damp(camera.fov, wantFov, 3.5, dt);
+      camera.updateProjectionMatrix();
+    }
+    rig.updateMatrixWorld(true);
 
     snout.visible = fps;
     if (me) {
@@ -456,17 +463,21 @@ export async function createView(canvas, labels) {
     }
 
     const ratio = renderer.getPixelRatio();
+    labelCtx.setTransform(1, 0, 0, 1, 0, 0);
+    labelCtx.clearRect(0, 0, labels.width, labels.height);
     labelCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    labelCtx.clearRect(0, 0, width, height);
     labelCtx.font = '700 13px system-ui';
     labelCtx.textAlign = 'center';
     for (const item of drawn) {
       if (fps && item.snake.id === id) continue;
-      if (item.x * item.x + item.z * item.z > (10 * CELL) ** 2) continue;
-      const projected = new THREE.Vector3(item.x, 1.35, item.z).project(camera);
-      if (projected.z > 1) continue;
-      const lx = (projected.x * 0.5 + 0.5) * width;
-      const ly = (-projected.y * 0.5 + 0.5) * height;
+      const dist2 = item.x * item.x + item.z * item.z;
+      if (dist2 > (10 * CELL) ** 2) continue;
+      labelView.set(item.x, 1.35, item.z).applyMatrix4(camera.matrixWorldInverse);
+      if (labelView.z > -0.3) continue;
+      labelPoint.copy(labelView).applyMatrix4(camera.projectionMatrix);
+      if (labelPoint.z < -1 || labelPoint.z > 1 || Math.abs(labelPoint.x) > 1 || Math.abs(labelPoint.y) > 1) continue;
+      const lx = (labelPoint.x * 0.5 + 0.5) * width;
+      const ly = (-labelPoint.y * 0.5 + 0.5) * height;
       labelCtx.fillStyle = 'rgba(5, 8, 16, 0.55)';
       const text = `${item.snake.name}${item.snake.fast > 0 ? ' 🌶' : ''}${item.snake.ghost > 0 ? ' 👻' : ''}`;
       const metrics = labelCtx.measureText(text);
@@ -481,9 +492,69 @@ export async function createView(canvas, labels) {
 
   let usePost = post && params.get('fx') !== '0';
 
+  async function warmup() {
+    resize();
+    const hidden = [];
+    const show = (object) => {
+      hidden.push([object, object.visible]);
+      object.visible = true;
+    };
+    rig.position.set(0, 1.4, 0);
+    rig.rotation.set(0, 0, 0);
+    camera.position.set(0, 0.4, 6);
+    camera.rotation.set(-0.15, 0, 0);
+    camera.fov = 76;
+    camera.updateProjectionMatrix();
+    rig.updateMatrixWorld(true);
+    dummy.position.set(0, 0.4, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    tiles.setMatrixAt(0, dummy.matrix);
+    tiles.count = 1;
+    bodies.forEach((mesh, index) => {
+      dummy.position.set((index - 3.5) * 0.9, 0.5, 0);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(0, dummy.matrix);
+      mesh.count = 1;
+    });
+    dummy.position.set(0, 0.8, 1);
+    dummy.updateMatrix();
+    ghosts.setMatrixAt(0, dummy.matrix);
+    ghosts.count = 1;
+    eyes.setMatrixAt(0, dummy.matrix);
+    eyes.count = 1;
+    pupils.setMatrixAt(0, dummy.matrix);
+    pupils.count = 1;
+    [donuts[0], chillies[0], spectres[0], snacks[0], crown, debrisPool[0], pillars[0], braziers[0]].forEach((object, index) => {
+      if (!object) return;
+      object.position.set((index - 3) * 0.8, 0.6, -1);
+      show(object);
+    });
+    boost.intensity = 4;
+    try {
+      if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
+    } catch (error) {
+      console.warn('Shader warmup skipped', error);
+    }
+    for (let i = 0; i < 3; i++) {
+      if (usePost && post) post.render();
+      else renderer.render(scene, camera);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    boost.intensity = 0;
+    for (const mesh of [...bodies, ghosts, eyes, pupils]) mesh.count = 0;
+    tiles.count = 0;
+    for (const [object, visible] of hidden) object.visible = visible;
+    if (document.fonts?.ready) await document.fonts.ready;
+    try { await document.fonts?.load?.('700 16px system-ui'); } catch { /* optional */ }
+  }
+
   return {
     update,
     setLoop: (callback) => renderer.setAnimationLoop(callback),
+    warmup,
+    mobile: COARSE,
     setQuality(level) {
       if (level === 'low') {
         usePost = false;

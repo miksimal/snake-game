@@ -37,11 +37,11 @@ export function addEnvironment(renderer, scene) {
   }
 }
 
-export function attachPost(renderer, scene, camera) {
+export function attachPost(renderer, scene, camera, { heavy = true } = {}) {
   const webgpu = renderer.backend?.isWebGPUBackend === true;
   let ssgiReady = false;
   try {
-    ssgiReady = webgpu && renderer.hasFeature('rg11b10ufloat-renderable');
+    ssgiReady = heavy && webgpu && renderer.hasFeature('rg11b10ufloat-renderable');
   } catch {
     ssgiReady = false;
   }
@@ -57,7 +57,9 @@ export function attachPost(renderer, scene, camera) {
   let outputNode = color.add(bloomPass);
   let gi = 'bloom';
   try {
-    if (ssgiReady) {
+    if (!heavy) {
+      gi = 'bloom';
+    } else if (ssgiReady) {
       const giPass = ssgi(color, depth, normal, camera);
       giPass.useTemporalFiltering = false;
       giPass.sliceCount.value = 1;

@@ -14,8 +14,29 @@
   <canvas id="labels"></canvas>
   <div id="vignette"></div>
   <div id="flash"></div>
-  <div id="boot">Waking the arena…</div>
-  <div id="hud">
+  <div id="boot" hidden>Waking the arena…</div>
+  <div id="intro">
+    <div class="card">
+      <p class="kicker">Snake Arena</p>
+      <h1 class="hello">You are <span id="intro-who"></span></h1>
+      <div class="name-row">
+        <input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done" aria-label="Your name">
+        <button id="rename" type="button" aria-label="Change name">✎</button>
+      </div>
+      <ol class="how">
+        <li>Turn with the side buttons, or the arrow keys and A / D.</li>
+        <li>Cut the other snakes off. Don't hit yourself.</li>
+        <li>Last snake standing takes the crown.</li>
+        <li>The arena wraps around. Keep going.</li>
+      </ol>
+      <section class="mini-best">
+        <h2>All-time</h2>
+        <ol id="best"></ol>
+      </section>
+      <button id="enter" type="button" disabled>Warming up…</button>
+    </div>
+  </div>
+  <div id="hud" hidden>
     <header>
       <div>
         <h1>Snake Arena <span>v1</span></h1>
@@ -37,10 +58,9 @@
         <h2>This round</h2>
         <ol id="live"></ol>
       </section>
-      <section class="panel" id="alltime">
+      <section class="panel" id="alltime" hidden>
         <h2>All-time</h2>
-        <div id="who"><input id="name" maxlength="14" autocomplete="nickname" aria-label="Your name"></div>
-        <ol id="best"></ol>
+        <ol id="best-over"></ol>
         <a href="/">Classic top-down arena</a>
       </section>
     </footer>

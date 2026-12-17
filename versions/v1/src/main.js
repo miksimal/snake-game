@@ -14,9 +14,13 @@ let name = saved || `${ANIMALS[Math.floor(Math.random() * ANIMALS.length)]}-${Ma
 
 const boot = $('#boot');
 const nameInput = $('#name');
+const introWho = $('#intro-who');
 nameInput.value = name;
+introWho.textContent = name;
 const status = { mode: 'solo', detail: 'Solo arena' };
 let savedRound = -1;
+let armed = false;
+let hintUsed = false;
 
 function wrapMap(a, b) {
   return wrapDelta(a, b);
@@ -80,6 +84,9 @@ function list(el, rows) {
   }));
 }
 
+let hudKey = '';
+let liveKey = '';
+
 function renderHud(sample, id) {
   const snap = sample.cur;
   const me = snap.snakes.find((s) => s.id === id);
@@ -88,8 +95,8 @@ function renderHud(sample, id) {
   let title = '';
   let sub = '';
   if (snap.phase === 'countdown') {
-    title = String(seconds);
-    sub = 'Last noodle standing';
+    title = 'Get ready';
+    sub = String(seconds);
   } else if (snap.phase === 'over') {
     title = !snap.winner ? 'Everybody bonked' : snap.winner.id === id ? 'You wear the crown' : `${snap.winner.name} wears the crown`;
     sub = snap.winner ? 'Round over' : 'No noodle survived';
@@ -97,20 +104,34 @@ function renderHud(sample, id) {
     title = me ? 'Cut off' : 'Round in progress';
     sub = "You're in the next one";
   }
-  banner.hidden = !title;
-  banner.classList.toggle('quiet', snap.phase === 'playing');
-  banner.querySelector('strong').textContent = title;
-  banner.querySelector('span').textContent = sub;
-  $('#clock').textContent = snap.phase === 'playing' ? `${seconds}s` : '';
-  $('#alltime').hidden = snap.phase === 'playing';
-  $('#mode').textContent = status.detail;
-  list($('#live'), [...snap.snakes].sort((a, b) => b.score - a.score).slice(0, 6).map((s) => ({
+  const steerOk = snap.phase === 'playing' && !!me?.alive;
+  const clockText = snap.phase === 'playing' ? `${seconds}s` : '';
+  const key = `${snap.phase}|${title}|${sub}|${clockText}|${steerOk}|${status.detail}|${hintUsed}`;
+  if (key !== hudKey) {
+    hudKey = key;
+    banner.hidden = !title;
+    banner.classList.toggle('quiet', snap.phase === 'playing');
+    banner.classList.toggle('ready', snap.phase === 'countdown');
+    banner.querySelector('strong').textContent = title;
+    banner.querySelector('span').textContent = sub;
+    $('#clock').textContent = clockText;
+    $('#alltime').hidden = snap.phase !== 'over';
+    $('#turns').classList.toggle('on', steerOk);
+    $('#mode').textContent = status.detail;
+    if (!hintUsed) $('#hint').hidden = snap.phase !== 'playing' || !me?.alive;
+  }
+  const rows = [...snap.snakes].sort((a, b) => b.score - a.score).slice(0, 6).map((s) => ({
     label: `${snap.crown === s.id ? '👑 ' : ''}${s.name}${s.id === id ? ' (you)' : ''}`,
     value: s.score,
     color: COLORS[s.c % COLORS.length],
     me: s.id === id,
     out: !s.alive,
-  })));
+  }));
+  const nextLive = rows.map((row) => `${row.label}:${row.value}:${row.out}`).join('|');
+  if (nextLive !== liveKey) {
+    liveKey = nextLive;
+    list($('#live'), rows);
+  }
   drawMap(snap, id, sample.predictedAim);
 }
 
@@ -135,7 +156,9 @@ function announce(event, id) {
 async function loadBest() {
   const { data, error } = await supabase.from('v1_scores').select('name, score').order('score', { ascending: false }).limit(5);
   if (error) return;
-  list($('#best'), data.map((row) => ({ label: row.name, value: row.score, me: row.name === name })));
+  const rows = data.map((row) => ({ label: row.name, value: row.score, me: row.name === name }));
+  list($('#best'), rows);
+  list($('#best-over'), rows);
 }
 
 async function saveScore(score, round) {
@@ -168,15 +191,21 @@ const session = createSession({
   },
 });
 
-nameInput.addEventListener('change', () => {
+function commitName() {
   name = cleanName(nameInput.value) || name;
   nameInput.value = name;
+  introWho.textContent = name;
   try { localStorage.setItem('snake-name', name); } catch { /* ignore */ }
   session.rename();
-});
-nameInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') nameInput.blur(); });
+}
+nameInput.addEventListener('input', () => { introWho.textContent = cleanName(nameInput.value) || name; });
+nameInput.addEventListener('change', commitName);
+nameInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { commitName(); nameInput.blur(); } });
+$('#rename').addEventListener('click', () => { nameInput.focus(); nameInput.select(); });
 
 function steer(delta) {
+  if (!armed) return;
+  hintUsed = true;
   $('#hint').hidden = true;
   session.steer(delta);
 }
@@ -215,15 +244,40 @@ async function bootGame() {
   const view = await createView($('#view'), $('#labels'));
   const techLine = () => [view.backend, view.gi !== 'IBL' ? view.gi : '', view.ibl ? 'IBL' : ''].filter(Boolean).join(' · ');
   $('#tech').textContent = techLine();
-  boot.hidden = true;
   session.start();
   loadBest();
   setInterval(loadBest, 15000);
+
+  const enter = $('#enter');
+  let warmupDone = false;
+  let introDone = false;
+  const refreshEnter = () => {
+    enter.disabled = !(warmupDone && introDone);
+    enter.textContent = enter.disabled ? 'Warming up…' : 'Enter arena';
+  };
+  setTimeout(() => {
+    introDone = true;
+    refreshEnter();
+  }, 2200);
+  try {
+    await view.warmup();
+  } catch (error) {
+    console.warn(error);
+  }
+  warmupDone = true;
+  refreshEnter();
+  enter.addEventListener('click', () => {
+    commitName();
+    $('#intro').hidden = true;
+    $('#hud').hidden = false;
+    armed = true;
+  });
 
   let last = performance.now();
   let sample = null;
   // The rules run on a clock, so a heavy frame does not freeze the round.
   setInterval(() => {
+    if (!armed) return;
     const now = performance.now();
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
@@ -235,11 +289,11 @@ async function bootGame() {
   let dropped = false;
   let previous = 0;
   await view.setLoop((now) => {
-    if (typeof now !== 'number' || !sample?.cur) return;
+    if (!armed || typeof now !== 'number' || !sample?.cur) return;
     frames++;
-    if (previous && frames > 4 && !dropped) {
+    if (!view.mobile && previous && frames > 45 && !dropped) {
       slow = now - previous > 90 ? slow + 1 : 0;
-      if (slow >= 3) {
+      if (slow >= 5) {
         dropped = true;
         view.setQuality('low');
         $('#tech').textContent = techLine();
