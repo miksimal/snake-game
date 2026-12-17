@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Snake Arena v1 — first person</title>
+  <meta name="description" content="First-person 3D snake arena. Eat, grow, and don't get cut off.">
+  <meta name="theme-color" content="#070910">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+  <canvas id="view" aria-label="First-person snake arena"></canvas>
+  <canvas id="labels"></canvas>
+  <div id="vignette"></div>
+  <div id="flash"></div>
+  <div id="boot" hidden>Waking the arena…</div>
+  <div id="intro">
+    <div class="card">
+      <p class="kicker">Snake Arena</p>
+      <h1 class="hello">You are <span id="intro-who"></span></h1>
+      <div class="name-row">
+        <input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done" aria-label="Your name">
+        <button id="rename" type="button" aria-label="Change name">✎</button>
+      </div>
+      <ol class="how">
+        <li>Turn with the side buttons, or the arrow keys and A / D.</li>
+        <li>Cut the other snakes off. Don't hit yourself.</li>
+        <li>Last snake standing takes the crown.</li>
+        <li>The arena wraps around. Keep going.</li>
+      </ol>
+      <section class="mini-best">
+        <h2>All-time</h2>
+        <ol id="best"></ol>
+      </section>
+      <button id="enter" type="button" disabled>Warming up…</button>
+    </div>
+  </div>
+  <div id="hud" hidden>
+    <header>
+      <div>
+        <h1>Snake Arena <span>v1</span></h1>
+        <div id="mode">Solo arena</div>
+        <div id="tech"></div>
+      </div>
+      <div id="clock"></div>
+    </header>
+    <div id="feed" aria-live="polite"></div>
+    <div id="banner" hidden><strong></strong><span></span></div>
+    <canvas id="map" width="296" height="296" aria-label="Minimap"></canvas>
+    <p id="hint">A / D, arrows, or swipe to turn</p>
+    <div id="turns">
+      <button id="left" type="button" aria-label="Turn left">←</button>
+      <button id="right" type="button" aria-label="Turn right">→</button>
+    </div>
+    <footer>
+      <section class="panel">
+        <h2>This round</h2>
+        <ol id="live"></ol>
+      </section>
+      <section class="panel" id="alltime" hidden>
+        <h2>All-time</h2>
+        <ol id="best-over"></ol>
+        <a href="/">Classic top-down arena</a>
+      </section>
+    </footer>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
