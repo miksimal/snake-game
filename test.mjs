@@ -276,4 +276,9 @@ function isolate(state) {
   assert.equal(me.steer, 1, 'steer input is clamped');
 }
 
+assert.equal(DEFAULT_TUNING.camBank, 0, 'chase camera bank starts flat');
+assert(DEFAULT_TUNING.baseSpeed <= 6.9, 'default cruise is slower than the first prototype');
+assert(DEFAULT_TUNING.turnSpeed >= 4.1, 'default steering is snappier than the first prototype');
+assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
+
 console.log('ok');

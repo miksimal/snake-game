@@ -28,13 +28,13 @@ const WALL_PAD = HEAD_R;
 const TRAIL_MAX = 900;
 
 export const DEFAULT_TUNING = {
-  turnSpeed: 3.15,
-  baseSpeed: 8.6,
-  chilliMult: 1.78,
+  turnSpeed: 4.3,
+  baseSpeed: 6.6,
+  chilliMult: 1.85,
   turnFalloff: 0.38,
   camHeight: 2.15,
   camDistance: 4.7,
-  camBank: 0.4,
+  camBank: 0,
 };
 
 const BOT_NAMES = ['Danger Noodle', 'Nope Rope', 'Boop Snoot', 'Hissy Fit'];
