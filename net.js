@@ -35,7 +35,20 @@ export function roomSlug(value) {
 
 export function serverUrl(configUrl, search = '') {
   const params = new URLSearchParams(search);
+  if (params.get('solo') === '1') return '';
   return (params.get('server') || configUrl || '').replace(/\/$/, '');
+}
+
+export async function workerReachable(url, timeoutMs = 2500) {
+  if (!url) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  const http = url.replace(/^ws/, 'http');
+  try {
+    const res = await fetch(`${http}/health`, { signal: AbortSignal.timeout(timeoutMs) });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export function connectRoom({ url, room, id, token, name, onState, onStatus, onIdentity }) {
@@ -83,7 +96,7 @@ export function connectRoom({ url, room, id, token, name, onState, onStatus, onI
     ws.addEventListener('message', (event) => {
       let data;
       try { data = JSON.parse(event.data); } catch { return; }
-      if (data.type === 'welcome' && data.id && data.token) {
+      if (data.id && data.token) {
         session = { id: data.id, token: data.token };
         saveSession(session, scope);
         onIdentity?.(session);

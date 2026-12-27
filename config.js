@@ -1,4 +1,3 @@
-// Leave MULTIPLAYER_URL empty to keep the Vercel preview in local solo-vs-bots mode.
-// After deploying the Worker, set this to wss://<your-worker>.workers.dev
-// Override for a session with ?server=wss://...
-export const MULTIPLAYER_URL = '';
+// Live Cloudflare Worker for room multiplayer.
+// Use ?solo=1 to force local solo-vs-bots, or ?server=wss://... to override.
+export const MULTIPLAYER_URL = 'wss://snake-arena.miksimal.workers.dev';

@@ -13,7 +13,7 @@ Continuous 60 Hz snake racing in a walled neon stadium. Play solo against bots, 
 - Crash into a wall or another snake and you burst into snacks. The living leader wears the crown.
 - Open **Tuning** to dial camera feel. In solo mode you can also change turn speed, base speed, and chilli boost.
 
-If `MULTIPLAYER_URL` is empty, the page stays in local solo-vs-bots mode. No backend is required for the Vercel preview.
+The default Worker is `wss://snake-arena.miksimal.workers.dev`. Add `?solo=1` to force local solo-vs-bots. If the Worker is offline or unreachable, the page falls back to solo play.
 
 ## Architecture
 
@@ -32,7 +32,7 @@ The Worker ticks a room at 60 Hz only while a human is connected or still inside
 ## Deploy multiplayer
 
 1. `cd worker && npx wrangler login && npx wrangler deploy`
-2. Copy the `wss://…workers.dev` URL into `MULTIPLAYER_URL` in `config.js`
+2. Copy the `wss://…workers.dev` URL into `MULTIPLAYER_URL` in `config.js` (already set for the live Worker)
 3. Redeploy the static site, then share `?room=friday` links
 
 You can also test a Worker without editing config: `?server=wss://…workers.dev&room=friday`.

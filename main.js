@@ -6,7 +6,7 @@ import { createSteerPad } from './swipe.js';
 import { createAudio } from './audio.js';
 import { crashLine, treatLine, SHOWS } from './words.js';
 import { MULTIPLAYER_URL } from './config.js';
-import { connectRoom, playerSession, roomSlug, serverUrl } from './net.js';
+import { connectRoom, playerSession, roomSlug, serverUrl, workerReachable } from './net.js';
 
 const ANIMALS = ['Cobra', 'Mamba', 'Viper', 'Python', 'Adder', 'Boa', 'Krait', 'Racer'];
 const params = new URLSearchParams(location.search);
@@ -26,9 +26,10 @@ const audio = createAudio();
 const state = createState();
 state.tuning = { ...DEFAULT_TUNING };
 const players = () => [{ id, name }];
-const multiplayer = !!backend;
+let multiplayer = !!backend;
 let net = null;
 let netStatus = multiplayer ? 'connecting' : 'solo';
+let soloStarted = false;
 let snapAt = performance.now();
 const SNAP_MS = TICK_MS * 3;
 
@@ -232,6 +233,7 @@ function frame(now) {
     view.update(state, alpha);
     return;
   }
+  if (!soloStarted) return;
   acc += now - last;
   last = now;
   if (acc > 250) acc = 250;
@@ -312,28 +314,59 @@ addEventListener('pointercancel', (e) => { if (e.isPrimary) pad.end(); });
 addEventListener('contextmenu', (e) => { if (e.target !== input) e.preventDefault(); });
 board.addEventListener('pointerdown', () => input.blur());
 
-if (multiplayer) {
+function startSolo() {
+  if (soloStarted) return;
+  soloStarted = true;
+  multiplayer = false;
+  net?.close();
+  net = null;
+  netStatus = 'solo';
+  last = performance.now();
+  acc = 0;
+  fillTuneForm();
+  syncPlayers(state, players());
+  renderLive();
+  renderBanner();
   renderStatus();
+}
+
+async function startPlay() {
+  if (!backend) {
+    startSolo();
+    return;
+  }
+  renderStatus();
+  const reachable = await workerReachable(backend);
+  if (!reachable) {
+    startSolo();
+    return;
+  }
+  let welcomed = false;
+  const fallback = setTimeout(() => {
+    if (!welcomed) startSolo();
+  }, 4000);
   net = connectRoom({
     url: backend,
     room,
     id,
     name,
     token: session.token,
-    onState: applySnapshot,
+    onState(next) {
+      welcomed = true;
+      clearTimeout(fallback);
+      applySnapshot(next);
+    },
     onIdentity(next) {
       id = next.id;
       view.setMyId(id);
     },
     onStatus(info) {
+      if (!multiplayer) return;
       netStatus = info.status;
       renderStatus(info);
     },
   });
-} else {
-  syncPlayers(state, players());
-  renderLive();
-  renderBanner();
-  renderStatus();
 }
+
+startPlay();
 requestAnimationFrame(frame);
