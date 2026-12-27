@@ -1,115 +1,87 @@
-import { joinArena, supabase } from './net.js';
 import { createRenderer, COLORS } from './render.js';
-import { TICK_MS, ROUND_TICKS } from './game.js';
-import { createSwipe } from './swipe.js';
+import {
+  createState, syncPlayers, step, steer, TICK_MS, ROUND_TICKS, DEFAULT_TUNING,
+} from './game.js';
+import { createSteerPad } from './swipe.js';
+import { createAudio } from './audio.js';
 import { crashLine, treatLine, SHOWS } from './words.js';
 
 const ANIMALS = ['Cobra', 'Mamba', 'Viper', 'Python', 'Adder', 'Boa', 'Krait', 'Racer'];
-
-const id = crypto.randomUUID();
+const id = 'local-player';
 const randomName = `${ANIMALS[Math.floor(Math.random() * ANIMALS.length)]}-${Math.floor(10 + Math.random() * 90)}`;
 const cleanName = (v) => v.trim().slice(0, 14);
 let saved = '';
 try { saved = cleanName(localStorage.getItem('snake-name') ?? ''); } catch {}
 let name = saved || randomName;
-const params = new URLSearchParams(location.search);
-const room = params.get('room') || 'main';
-// For testing the queue: ?room=test&seats=1. Ignored in the main arena.
-const seats = room !== 'main' && Number(params.get('seats')) || undefined;
 
 const $ = (s) => document.querySelector(s);
-const view = createRenderer($('#board'), $('#labels'), id);
-let cur = null;
+const view = createRenderer($('#board'), $('#labels'), $('#minimap'), id);
+const audio = createAudio();
+const state = createState();
+state.tuning = { ...DEFAULT_TUNING };
+const players = () => [{ id, name }];
+
+const keys = { left: false, right: false };
+let padSteer = 0;
+let acc = 0;
+let last = performance.now();
+let camMode = 'fp';
+
+function currentSteer() {
+  if (keys.left && !keys.right) return -1;
+  if (keys.right && !keys.left) return 1;
+  return padSteer;
+}
 
 function announce(e) {
   const li = document.createElement('div');
-  li.textContent = e.type === 'power' ? treatLine(e, id) : crashLine(e, id, name, cur.tick);
+  li.textContent = e.type === 'power' ? treatLine(e, id) : crashLine(e, id, name, String(state.tick));
   $('#feed').prepend(li);
   while ($('#feed').children.length > 3) $('#feed').lastChild.remove();
   setTimeout(() => li.remove(), 3500);
 }
 
-let practising = false;
-
-function onState(state, practice) {
-  practising = practice;
-  const copy = structuredClone(state);
-  cur = copy;
-  view.update(copy);
-  renderLive();
-  renderBanner();
-  // Each player saves their own score: on crashing, or when the round ends if still alive.
-  const me = copy.snakes.find((s) => s.id === id);
-  for (const e of copy.events) {
-    if (e.type === 'power') announce(e);
-    if (e.type === 'death') {
-      announce(e);
-      if (e.id === id && e.score > 0) saveScore(e.score);
-    }
-    if (e.type === 'end' && me?.alive && me.score > 0) saveScore(me.score);
-  }
-}
-
 function renderBanner() {
-  const me = cur.snakes.find((s) => s.id === id);
-  const seconds = Math.ceil((cur.timer * TICK_MS) / 1000);
+  const me = state.snakes.find((s) => s.id === id);
+  const seconds = Math.ceil((state.timer * TICK_MS) / 1000);
   let title = '';
   let sub = '';
-  let quiet = false; // sits at the top so the game stays visible
-  if (cur.phase === 'countdown') {
+  let quiet = false;
+  if (state.phase === 'countdown') {
     title = seconds;
     sub = 'Last noodle standing wins';
-  } else if (cur.phase === 'over') {
-    title = !cur.winner ? 'Everybody bonked!' : cur.winner.id === id ? 'YOU ARE' : `${cur.winner.name} IS`;
-    sub = cur.winner ? SHOWS[(cur.round ?? 0) % SHOWS.length] : 'No noodle survived';
-  } else if (me?.alive && ROUND_TICKS - cur.timer < 8) {
+  } else if (state.phase === 'over') {
+    title = !state.winner ? 'Everybody bonked!' : state.winner.id === id ? 'YOU ARE' : `${state.winner.name} IS`;
+    sub = state.winner ? SHOWS[(state.round ?? 0) % SHOWS.length] : 'No noodle survived';
+  } else if (me?.alive && ROUND_TICKS - state.timer < 70) {
     title = 'SSSLITHER!';
   } else if (!me?.alive) {
-    title = me ? "You're out" : 'Round in progress';
-    sub = "You're in the next one";
+    title = me ? "You're out" : 'Round starting';
+    sub = 'Watch the bots or wait for the next round';
     quiet = true;
   }
   const el = $('#banner');
   el.hidden = !title;
   el.classList.toggle('quiet', quiet);
-  el.classList.toggle('win', cur.phase === 'over' && !!cur.winner);
-  $('#feed').hidden = cur.phase === 'over';
+  el.classList.toggle('win', state.phase === 'over' && !!state.winner);
+  $('#feed').hidden = state.phase === 'over';
   el.children[0].textContent = title;
   el.children[1].textContent = sub;
-  $('#clock').textContent = cur.phase === 'playing' ? `${seconds}s` : '';
+  $('#clock').textContent = state.phase === 'playing' ? `${seconds}s` : '';
 }
 
-let status = { players: 1 };
-function renderStatus() {
-  const { players, host, queue, error } = status;
-  $('#status').textContent = error ? 'reconnecting…' : `${players} online${host ? ' · hosting' : ''}`;
-  $('#queue').hidden = !queue;
-  if (queue) {
-    $('#queue strong').textContent = `🐍 The snake pit is full! You're #${queue} in the slither queue`;
-  }
-}
-
-const arena = joinArena({
-  room, id, name, onState, seats,
-  onStatus(next) {
-    status = next;
-    renderStatus();
-  },
-});
-
-const input = $('#name');
-input.value = name;
-input.addEventListener('change', () => {
-  name = cleanName(input.value) || randomName;
-  input.value = name;
-  try { localStorage.setItem('snake-name', name); } catch {}
-  arena.rename(name);
-});
-input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
-$('main').addEventListener('pointerdown', () => input.blur());
-
-function renderList(el, rows) {
-  el.replaceChildren(...rows.map(({ label, value, color, me, out }) => {
+function renderLive() {
+  const rows = [...state.snakes]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5)
+    .map((s) => ({
+      label: `${state.crown === s.id ? '👑 ' : ''}${s.name}${s.id === id ? ' (you)' : ''}`,
+      value: s.score,
+      color: COLORS[s.c % 8],
+      me: s.id === id,
+      out: !s.alive,
+    }));
+  $('#live').replaceChildren(...rows.map(({ label, value, color, me, out }) => {
     const li = document.createElement('li');
     const a = document.createElement('span');
     const b = document.createElement('span');
@@ -123,49 +95,123 @@ function renderList(el, rows) {
   }));
 }
 
-function renderLive() {
-  renderList($('#live'), [...cur.snakes]
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 5)
-    .map((s) => ({ label: `${cur.crown === s.id ? '👑 ' : ''}${s.name}${s.id === id ? ' (you)' : ''}`, value: s.score, color: COLORS[s.c % 8], me: s.id === id, out: !s.alive })));
+function setCamera(mode) {
+  camMode = mode;
+  view.setMode(mode);
+  $('#camera').textContent = mode === 'fp' ? 'View: Chase' : 'View: Board';
 }
 
-async function loadBest() {
-  const { data, error } = await supabase
-    .from('snake_scores').select('name, score').order('score', { ascending: false }).limit(5);
-  if (error) return console.error(error);
-  renderList($('#best'), data.map((r) => ({ label: r.name, value: r.score, me: r.name === name })));
-}
-
-async function saveScore(score) {
-  if (practising) return; // bot practice does not count
-  if (!cur.manual[id]) return; // autopilot runs do not count
-  const { error } = await supabase.from('snake_scores').insert({ name, score });
-  if (error) console.error(error);
-  else loadBest();
-}
-
-loadBest();
-setInterval(loadBest, 15000);
-
-// Input: arrows / WASD on desktop, swipe anywhere on phones.
-function send(dir) {
-  $('#hint').hidden = true;
-  arena.turn(dir);
-}
-
-const KEYS = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3, w: 0, d: 1, s: 2, a: 3 };
-addEventListener('keydown', (e) => {
-  if (e.target !== input && e.key in KEYS) {
-    e.preventDefault();
-    send(KEYS[e.key]);
+function applyTuneFromForm() {
+  const data = new FormData($('#tune'));
+  const next = { ...state.tuning };
+  for (const key of Object.keys(DEFAULT_TUNING)) {
+    if (data.get(key) != null) next[key] = Number(data.get(key));
   }
+  state.tuning = next;
+  view.setTuning(next);
+}
+
+function fillTuneForm() {
+  for (const [key, value] of Object.entries(state.tuning)) {
+    const input = $(`#tune [name="${key}"]`);
+    if (input) input.value = value;
+  }
+}
+
+function onEvents() {
+  const me = state.snakes.find((s) => s.id === id);
+  for (const e of state.events) {
+    if (e.type === 'power' || e.type === 'eat') {
+      if (e.type === 'power') announce(e);
+      if (e.id === id) audio.pickup(e.kind);
+    }
+    if (e.type === 'death') {
+      announce(e);
+      if (e.id === id) {
+        audio.crash();
+        view.pulseShake(1);
+      } else if (me?.alive) {
+        const dx = (e.x ?? 0) - me.x;
+        const dy = (e.y ?? 0) - me.y;
+        if (dx * dx + dy * dy < 16) view.pulseShake(0.4);
+      }
+    }
+  }
+  audio.hum(me?.alive ? me.speed : 0, !!(me?.alive && me.fast > 0));
+  $('#speedlines').hidden = !(me?.alive && me.fast > 0 && camMode === 'fp');
+}
+
+function tickSim() {
+  const input = currentSteer();
+  if (input !== 0 || state.manual[id]) steer(state, id, input);
+  if (input !== 0) $('#hint').hidden = true;
+  syncPlayers(state, players());
+  step(state);
+  onEvents();
+  renderLive();
+  renderBanner();
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  acc += now - last;
+  last = now;
+  if (acc > 250) acc = 250;
+  while (acc >= TICK_MS) {
+    tickSim();
+    acc -= TICK_MS;
+  }
+  view.update(state, acc / TICK_MS);
+}
+
+const input = $('#name');
+input.value = name;
+input.addEventListener('change', () => {
+  name = cleanName(input.value) || randomName;
+  input.value = name;
+  try { localStorage.setItem('snake-name', name); } catch {}
+});
+input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+
+$('#camera').addEventListener('click', () => setCamera(camMode === 'fp' ? 'board' : 'fp'));
+$('#mute').addEventListener('click', async () => {
+  await audio.unlock();
+  $('#mute').textContent = audio.toggle() ? 'Muted' : 'Sound on';
+});
+$('#tune-toggle').addEventListener('click', () => {
+  $('#tune').hidden = !$('#tune').hidden;
+});
+$('#tune').addEventListener('input', applyTuneFromForm);
+fillTuneForm();
+view.setTuning(state.tuning);
+$('#mute').textContent = audio.muted ? 'Muted' : 'Sound on';
+
+addEventListener('keydown', async (e) => {
+  if (e.target === input) return;
+  await audio.unlock();
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { keys.left = true; e.preventDefault(); }
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { keys.right = true; e.preventDefault(); }
+  if (e.key === 'v' || e.key === 'V') setCamera(camMode === 'fp' ? 'board' : 'fp');
+});
+addEventListener('keyup', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
 });
 
-const swipe = createSwipe(send);
-addEventListener('pointerdown', (e) => { if (e.isPrimary) swipe.start(e.clientX, e.clientY); });
-addEventListener('pointermove', (e) => { if (e.isPrimary) swipe.move(e.clientX, e.clientY); });
-addEventListener('pointerup', (e) => { if (e.isPrimary) swipe.end(); });
-addEventListener('pointercancel', (e) => { if (e.isPrimary) swipe.end(); });
-// Stops a held finger from opening the long-press menu mid-game.
+const pad = createSteerPad((v) => { padSteer = v; if (v) $('#hint').hidden = true; });
+const board = $('main');
+addEventListener('pointerdown', async (e) => {
+  if (e.target.closest('button, input, form, label')) return;
+  await audio.unlock();
+  if (e.isPrimary) pad.start(e.clientX, e.clientY, innerWidth);
+});
+addEventListener('pointermove', (e) => { if (e.isPrimary) pad.move(e.clientX, innerWidth); });
+addEventListener('pointerup', (e) => { if (e.isPrimary) pad.end(); });
+addEventListener('pointercancel', (e) => { if (e.isPrimary) pad.end(); });
 addEventListener('contextmenu', (e) => { if (e.target !== input) e.preventDefault(); });
+board.addEventListener('pointerdown', () => input.blur());
+
+syncPlayers(state, players());
+renderLive();
+renderBanner();
+requestAnimationFrame(frame);

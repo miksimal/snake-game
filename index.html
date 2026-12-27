@@ -3,11 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>Snake Arena: become the Supreme Noodle 👑</title>
-  <meta name="description" content="Live multiplayer snake in 3D. Join from your phone, swipe to steer, and be the last noodle standing.">
-  <meta property="og:title" content="Snake Arena: become the Supreme Noodle 👑">
-  <meta property="og:description" content="Live multiplayer snake in 3D. Join from your phone, swipe to steer, and be the last noodle standing.">
-  <meta name="theme-color" content="#0b1020">
+  <title>Snake Arena: neon racing prototype</title>
+  <meta name="description" content="Solo-vs-bots snake racing in a walled neon stadium. Steer in first person, grab chilli, and take the crown.">
+  <meta name="theme-color" content="#070b16">
   <link rel="icon" href="icon.png" type="image/png" sizes="256x256">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.png">
@@ -16,32 +14,38 @@
 <body>
   <header>
     <h1>Snake<span>Arena</span></h1>
-    <div id="status">connecting…</div>
+    <div id="status">solo vs bots</div>
   </header>
-  <p id="tagline">Live multiplayer snake. Be the last noodle standing and take the crown 👑</p>
-  <div id="who"><label>Your name <input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done"></label>
-    <button id="invite" type="button">Invite 📲</button></div>
-  <p id="queue" hidden><strong></strong><span>Sharpen your fangs on some bots. You slither in as soon as a spot opens.</span></p>
   <main>
     <canvas id="board" aria-label="Snake arena"></canvas>
     <canvas id="labels"></canvas>
+    <canvas id="minimap" width="168" height="168" aria-label="Arena radar"></canvas>
+    <div id="speedlines" hidden></div>
     <div id="feed" aria-live="polite"></div>
     <div id="clock"></div>
     <div id="banner" hidden><strong></strong><span></span></div>
-    <div id="hint">Swipe anywhere or use arrow keys</div>
+    <div id="hud">
+      <button id="camera" type="button">View: Chase</button>
+      <button id="mute" type="button">Sound on</button>
+      <button id="tune-toggle" type="button">Tuning</button>
+    </div>
+    <div id="hint">A/D or ←/→ to steer · V camera · drag to turn</div>
+    <form id="tune" hidden>
+      <label>Turn speed <input name="turnSpeed" type="range" min="1.4" max="5.2" step="0.05"></label>
+      <label>Base speed <input name="baseSpeed" type="range" min="4" max="14" step="0.1"></label>
+      <label>Chilli multiplier <input name="chilliMult" type="range" min="1.1" max="2.6" step="0.02"></label>
+      <label>Camera height <input name="camHeight" type="range" min="0.7" max="3.4" step="0.05"></label>
+      <label>Camera distance <input name="camDistance" type="range" min="1.6" max="6.5" step="0.05"></label>
+      <label>Camera bank <input name="camBank" type="range" min="0" max="0.9" step="0.02"></label>
+    </form>
   </main>
   <section id="panels">
     <div><h2>This round</h2><ol id="live"></ol></div>
-    <div><h2>All-time best</h2><ol id="best"></ol></div>
+    <div>
+      <h2>You</h2>
+      <p id="who"><label>Name <input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done"></label></p>
+    </div>
   </section>
-  <dialog id="share">
-    <h2>Scan to join</h2>
-    <canvas id="qr" aria-label="QR code for this arena"></canvas>
-    <p id="link"></p>
-    <button id="send" type="button">Share link</button>
-    <button id="close" type="button">Back to the game</button>
-  </dialog>
   <script type="module" src="main.js"></script>
-  <script type="module" src="share.js"></script>
 </body>
 </html>

@@ -1,63 +1,185 @@
-// Pure game simulation. Only the host runs this; everyone else just renders its state.
+// Pure continuous snake simulation. No browser or network APIs, so the same
+// module can later run inside a Cloudflare Durable Object.
 export const SIZE = 30;
-export const TICK_MS = 120;
-const ticks = (seconds) => Math.round((seconds * 1000) / TICK_MS);
+export const TICK_HZ = 60;
+export const DT = 1 / TICK_HZ;
+export const TICK_MS = 1000 / TICK_HZ;
+const ticks = (seconds) => Math.round(seconds * TICK_HZ);
 export const COUNTDOWN_TICKS = ticks(3);
-export const ROUND_TICKS = ticks(60); // time limit, so late joiners never wait long
+export const ROUND_TICKS = ticks(60);
 const OVER_TICKS = ticks(5);
 const WIN_BONUS = 10;
 const FAST_TICKS = ticks(4);
 const GHOST_TICKS = ticks(5);
-// Food is [x, y, kind]; anything without a kind is an ordinary snack.
+
 export const DONUT = 1;
 export const CHILLI = 2;
 export const GHOST = 3;
-const START_LEN = 3;
-const FOOD_COUNT = 8;
-const MIN_SNAKES = 4; // bots top the arena up to this
-// Start positions and headings, spread out so nobody begins nose to nose.
-const SLOTS = [[4, 6, 1], [25, 23, 3], [23, 4, 2], [6, 25, 0], [4, 18, 1], [25, 11, 3], [11, 4, 2], [18, 25, 0]];
-export const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // up, right, down, left
+
+const START_LEN = 8;
+const FOOD_COUNT = 10;
+const MIN_SNAKES = 4;
+const HEAD_R = 0.42;
+const BODY_R = 0.38;
+const SEG_SPACE = 0.5;
+const NECK_SKIP = 5;
+const PICKUP_R = 0.72;
+const WALL_PAD = HEAD_R;
+const TRAIL_MAX = 900;
+
+export const DEFAULT_TUNING = {
+  turnSpeed: 3.15,
+  baseSpeed: 8.6,
+  chilliMult: 1.78,
+  turnFalloff: 0.38,
+  camHeight: 2.15,
+  camDistance: 4.7,
+  camBank: 0.4,
+};
 
 const BOT_NAMES = ['Danger Noodle', 'Nope Rope', 'Boop Snoot', 'Hissy Fit'];
-const wrap = (v) => (v + SIZE) % SIZE;
-const key = (x, y) => y * SIZE + x;
-const next = ([x, y], d) => [wrap(x + DIRS[d][0]), wrap(y + DIRS[d][1])];
+// Start poses: [x, y, heading], spread so nobody begins nose to nose.
+const SLOTS = [
+  [7.2, 7.4, 0.35],
+  [22.8, 22.6, Math.PI + 0.35],
+  [22.6, 7.2, Math.PI / 2 + 0.35],
+  [7.4, 22.8, -Math.PI / 2 + 0.35],
+  [7.2, 16.8, 0.2],
+  [22.8, 13.2, Math.PI + 0.2],
+  [13.2, 7.2, Math.PI / 2 + 0.2],
+  [16.8, 22.8, -Math.PI / 2 + 0.2],
+];
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrapAngle = (a) => {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+};
+const dist2 = (ax, ay, bx, by) => {
+  const dx = ax - bx;
+  const dy = ay - by;
+  return dx * dx + dy * dy;
+};
+
+export const createTuning = (over = {}) => ({ ...DEFAULT_TUNING, ...over });
 
 export const createState = () => ({
-  tick: 0, round: 0, phase: 'countdown', timer: COUNTDOWN_TICKS, winner: null, crown: null,
-  snakes: [], food: [], events: [],
-  manual: {}, // players who have steered at least once; the rest are on autopilot
+  tick: 0,
+  round: 0,
+  phase: 'countdown',
+  timer: COUNTDOWN_TICKS,
+  winner: null,
+  crown: null,
+  snakes: [],
+  food: [],
+  events: [],
+  manual: {},
+  tuning: createTuning(),
 });
 
-function occupied(state) {
-  const set = new Set();
-  for (const s of state.snakes) if (s.alive) for (const [x, y] of s.b) set.add(key(x, y));
-  return set;
+function headingVec(h) {
+  return [Math.cos(h), Math.sin(h)];
 }
 
-function freeCell(state, rand) {
-  const taken = occupied(state);
-  for (const [x, y] of state.food) taken.add(key(x, y));
-  for (let i = 0; i < 200; i++) {
-    const x = Math.floor(rand() * SIZE);
-    const y = Math.floor(rand() * SIZE);
-    if (!taken.has(key(x, y))) return [x, y];
+function sampleBody(snake) {
+  const need = Math.max(2, snake.length);
+  const segs = [[snake.x, snake.y]];
+  let remaining = SEG_SPACE;
+  let px = snake.x;
+  let py = snake.y;
+  for (let i = snake.trail.length - 1; i >= 0 && segs.length < need; i--) {
+    const [tx, ty] = snake.trail[i];
+    let dx = tx - px;
+    let dy = ty - py;
+    let dist = Math.hypot(dx, dy);
+    while (dist >= remaining && segs.length < need) {
+      const t = remaining / dist;
+      px += dx * t;
+      py += dy * t;
+      segs.push([px, py]);
+      dx = tx - px;
+      dy = ty - py;
+      dist = Math.hypot(dx, dy);
+      remaining = SEG_SPACE;
+    }
+    remaining -= dist;
+    px = tx;
+    py = ty;
   }
-  return [0, 0];
+  const [hx, hy] = headingVec(snake.heading);
+  while (segs.length < need) {
+    const last = segs[segs.length - 1];
+    segs.push([last[0] - hx * SEG_SPACE, last[1] - hy * SEG_SPACE]);
+  }
+  snake.segs = segs;
+  snake.b = segs;
+}
+
+function makeSnake(info, slot) {
+  const [x, y, heading] = SLOTS[slot];
+  const [hx, hy] = headingVec(heading);
+  const trail = [];
+  for (let i = START_LEN * 2; i >= 1; i--) {
+    trail.push([x - hx * SEG_SPACE * 0.5 * i, y - hy * SEG_SPACE * 0.5 * i]);
+  }
+  const snake = {
+    id: info.id,
+    name: info.name,
+    c: slot,
+    slot,
+    bot: !!info.bot,
+    x,
+    y,
+    heading,
+    steer: 0,
+    speed: 0,
+    length: START_LEN,
+    trail,
+    segs: [],
+    b: [],
+    grow: 0,
+    score: 0,
+    alive: true,
+    fast: 0,
+    ghost: 0,
+    d: 0,
+  };
+  sampleBody(snake);
+  return snake;
+}
+
+function occupiedNear(state, x, y, r) {
+  for (const s of state.snakes) {
+    if (!s.alive) continue;
+    for (const [sx, sy] of s.segs) {
+      if (dist2(x, y, sx, sy) < (r + BODY_R) ** 2) return true;
+    }
+  }
+  for (const f of state.food) {
+    if (dist2(x, y, f.x, f.y) < (r + 0.55) ** 2) return true;
+  }
+  return false;
+}
+
+function freeSpot(state, rand) {
+  for (let i = 0; i < 240; i++) {
+    const x = 1.4 + rand() * (SIZE - 2.8);
+    const y = 1.4 + rand() * (SIZE - 2.8);
+    if (!occupiedNear(state, x, y, 0.7)) return { x, y };
+  }
+  return { x: SIZE / 2, y: SIZE / 2 };
 }
 
 function addSnake(state, info) {
   const used = new Set(state.snakes.map((s) => s.slot));
   const slot = SLOTS.findIndex((_, i) => !used.has(i));
   if (slot < 0) return;
-  const [x, y, d] = SLOTS[slot];
-  const b = Array.from({ length: START_LEN }, (_, i) => [wrap(x - DIRS[d][0] * i), wrap(y - DIRS[d][1] * i)]);
-  state.food = state.food.filter(([fx, fy]) => !b.some(([bx, by]) => bx === fx && by === fy));
-  state.snakes.push({ id: info.id, name: info.name, c: slot, slot, bot: !!info.bot, b, d, q: [], grow: 0, score: 0, alive: true, fast: 0, ghost: 0 });
+  const snake = makeSnake(info, slot);
+  state.food = state.food.filter((f) => !snake.segs.some(([x, y]) => dist2(f.x, f.y, x, y) < 1.2 ** 2));
+  state.snakes.push(snake);
 }
 
-// Called before every tick. Players join only during the countdown; leavers drop out any time.
 export function syncPlayers(state, players) {
   const names = new Map(players.map((p) => [p.id, p.name]));
   state.snakes = state.snakes.filter((s) => s.bot || names.has(s.id));
@@ -77,93 +199,190 @@ export function syncPlayers(state, players) {
   }
 }
 
-export function turn(state, id, dir) {
-  if (!DIRS[dir]) return;
+// Continuous steering. value is -1 (left) .. 1 (right). Discrete 0-3 dirs from
+// the old grid game are ignored so leftover callers cannot snap the heading.
+export function steer(state, id, value) {
+  if (typeof value !== 'number' || Number.isNaN(value)) return;
   state.manual[id] = true;
   const s = state.snakes.find((o) => o.id === id);
   if (!s || !s.alive) return;
-  const last = s.q.length ? s.q[s.q.length - 1] : s.d;
-  if (dir === last || dir === (last + 2) % 4 || s.q.length >= 2) return;
-  s.q.push(dir);
+  s.steer = clamp(value, -1, 1);
 }
 
-// Greedy steering toward the nearest food, avoiding immediate collisions.
-function steer(state, s, taken, rand) {
-  const dist = ([ax, ay], [bx, by]) => {
-    const dx = Math.abs(ax - bx);
-    const dy = Math.abs(ay - by);
-    return Math.min(dx, SIZE - dx) + Math.min(dy, SIZE - dy);
-  };
-  let best = s.d;
-  let bestCost = Infinity;
-  for (const d of [s.d, (s.d + 1) % 4, (s.d + 3) % 4]) {
-    const cell = next(s.b[0], d);
-    let cost = Math.min(...state.food.map((f) => dist(cell, f)), SIZE) + rand() * 1.5;
-    if (taken.has(key(...cell))) cost += 1000;
-    const exits = DIRS.filter((_, e) => !taken.has(key(...next(cell, e)))).length;
-    if (exits < 2) cost += 100;
-    if (cost < bestCost) [best, bestCost] = [d, cost];
+export function turn(state, id, value) {
+  steer(state, id, value);
+}
+
+function currentSpeed(snake, tuning) {
+  return tuning.baseSpeed * (snake.fast > 0 ? tuning.chilliMult : 1);
+}
+
+function currentTurn(snake, tuning) {
+  const ratio = currentSpeed(snake, tuning) / Math.max(0.01, tuning.baseSpeed);
+  return tuning.turnSpeed / (1 + tuning.turnFalloff * Math.max(0, ratio - 1));
+}
+
+function hitsWall(x, y) {
+  return x < WALL_PAD || y < WALL_PAD || x > SIZE - WALL_PAD || y > SIZE - WALL_PAD;
+}
+
+function hitsBody(x, y, snake, skipNeck) {
+  const segs = snake.segs;
+  const start = skipNeck ? NECK_SKIP : 0;
+  for (let i = start; i < segs.length; i++) {
+    const [sx, sy] = segs[i];
+    if (dist2(x, y, sx, sy) < (HEAD_R + BODY_R) ** 2) return true;
   }
-  return best;
+  return false;
 }
 
-// Move everyone first, then resolve collisions, so order does not matter.
-function move(state, movers) {
-  for (const s of movers) {
-    const head = next(s.b[0], s.d);
-    s.b.unshift(head);
-    const i = state.food.findIndex(([x, y]) => x === head[0] && y === head[1]);
-    if (i >= 0) {
-      const [[, , kind]] = state.food.splice(i, 1);
-      const points = kind === DONUT ? 5 : 1;
-      s.grow++;
-      s.score += points;
-      if (kind === CHILLI) s.fast = FAST_TICKS;
-      if (kind === GHOST) s.ghost = GHOST_TICKS;
-      if (kind) state.events.push({ type: 'power', id: s.id, name: s.name, kind });
+function wallGap(x, y) {
+  return Math.min(x, y, SIZE - x, SIZE - y);
+}
+
+function feelerScore(state, snake, heading, look) {
+  let score = 0;
+  for (let d = 0.45; d <= look; d += 0.45) {
+    const x = snake.x + Math.cos(heading) * d;
+    const y = snake.y + Math.sin(heading) * d;
+    const gap = wallGap(x, y);
+    if (hitsWall(x, y) || gap < 1.05) {
+      score -= 36 / d;
+      break;
     }
-    if (s.grow > 0) s.grow--;
-    else s.b.pop();
+    if (gap < 3.1) score -= (3.1 - gap) * 2.1;
+    for (const other of state.snakes) {
+      if (!other.alive) continue;
+      if (other.ghost > 0 && other !== snake) continue;
+      const skip = other === snake;
+      if (hitsBody(x, y, other, skip)) {
+        score -= (other === snake ? 16 : 18) / d;
+        d = look;
+        break;
+      }
+    }
   }
-
-  // Ghosts neither crash nor get crashed into.
-  const dead = [];
-  const standing = state.snakes.filter((s) => s.alive);
-  for (const s of movers) {
-    if (s.ghost > 0) continue;
-    const [hx, hy] = s.b[0];
-    const killer = standing.find((o) => (o === s || !(o.ghost > 0))
-      && o.b.some(([x, y], i) => x === hx && y === hy && !(o === s && i === 0)));
-    if (killer) dead.push([s, killer]);
-  }
-
-  for (const [s, killer] of dead) {
-    s.alive = false;
-    if (killer !== s) killer.score += 5;
-    state.events.push({ type: 'death', id: s.id, name: s.name, score: s.score, by: killer === s ? null : killer.name });
-  }
-  // Bodies of the dead become food.
-  for (const [s] of dead) {
-    s.b.forEach((cell, i) => {
-      if (i % 2 === 0 && state.food.length < 40) state.food.push([...cell]);
-    });
-    s.b = [];
-  }
-  return dead;
+  return score;
 }
 
-// Keep the board stocked, with at most one of each treat at a time.
+function botSteer(state, snake, rand) {
+  const look = snake.fast > 0 ? 8.2 : 6.6;
+  const offsets = [-1.2, -0.8, -0.45, -0.2, 0, 0.2, 0.45, 0.8, 1.2];
+  let food = null;
+  let foodD = Infinity;
+  for (const f of state.food) {
+    const d = Math.hypot(f.x - snake.x, f.y - snake.y);
+    const bias = f.kind === DONUT ? d * 0.72 : f.kind === CHILLI ? d * 0.88 : d;
+    if (bias < foodD) {
+      foodD = bias;
+      food = f;
+    }
+  }
+  const nearWall = wallGap(snake.x, snake.y) < 3.2;
+  let best = 0;
+  let bestScore = -Infinity;
+  for (const off of offsets) {
+    const h = snake.heading + off;
+    let score = feelerScore(state, snake, h, look);
+    if (food && !nearWall) {
+      const want = Math.atan2(food.y - snake.y, food.x - snake.x);
+      score -= Math.abs(wrapAngle(h - want)) * 0.7;
+    } else if (food) {
+      const want = Math.atan2(SIZE / 2 - snake.y, SIZE / 2 - snake.x);
+      score -= Math.abs(wrapAngle(h - want)) * 0.95;
+    }
+    score -= Math.abs(off) * 0.06;
+    score += (rand() - 0.5) * 0.08;
+    if (score > bestScore) {
+      bestScore = score;
+      best = off;
+    }
+  }
+  // Positive offset wants a higher heading, which is a left turn (negative steer).
+  snake.steer = clamp(-best / 0.55, -1, 1);
+}
+
 function refill(state, rand) {
   while (state.food.length < FOOD_COUNT) {
-    const cell = freeCell(state, rand);
+    const spot = freeSpot(state, rand);
     const roll = rand();
-    const kind = roll < 0.08 ? DONUT : roll < 0.16 ? CHILLI : roll < 0.23 ? GHOST : 0;
-    if (kind && !state.food.some((f) => f[2] === kind)) cell.push(kind);
-    state.food.push(cell);
+    let kind = 0;
+    if (roll < 0.08) kind = DONUT;
+    else if (roll < 0.16) kind = CHILLI;
+    else if (roll < 0.23) kind = GHOST;
+    if (kind && state.food.some((f) => f.kind === kind)) kind = 0;
+    state.food.push({ x: spot.x, y: spot.y, kind });
   }
+}
+
+function eat(state, snake) {
+  for (let i = 0; i < state.food.length; i++) {
+    const f = state.food[i];
+    if (dist2(snake.x, snake.y, f.x, f.y) > (HEAD_R + PICKUP_R) ** 2) continue;
+    state.food.splice(i, 1);
+    const points = f.kind === DONUT ? 5 : 1;
+    snake.grow += f.kind === DONUT ? 2 : 1;
+    snake.score += points;
+    if (f.kind === CHILLI) snake.fast = FAST_TICKS;
+    if (f.kind === GHOST) snake.ghost = GHOST_TICKS;
+    state.events.push({
+      type: f.kind ? 'power' : 'eat',
+      id: snake.id,
+      name: snake.name,
+      kind: f.kind || 0,
+      x: f.x,
+      y: f.y,
+    });
+    return;
+  }
+}
+
+function burst(state, snake) {
+  snake.segs.forEach((seg, i) => {
+    if (i % 2 === 0 && state.food.length < 42) {
+      state.food.push({ x: seg[0], y: seg[1], kind: 0 });
+    }
+  });
+}
+
+function kill(state, snake, killer) {
+  snake.alive = false;
+  if (killer && killer !== snake) killer.score += 5;
+  state.events.push({
+    type: 'death',
+    id: snake.id,
+    name: snake.name,
+    score: snake.score,
+    by: !killer || killer === snake ? null : killer.name,
+    x: snake.x,
+    y: snake.y,
+    wall: !killer,
+  });
+}
+
+function passCrown(state) {
+  const alive = state.snakes.filter((s) => s.alive);
+  if (!alive.length) return;
+  const top = Math.max(...alive.map((s) => s.score));
+  const best = alive.filter((s) => s.score === top);
+  if (!top) state.crown = null;
+  else if (!best.some((s) => s.id === state.crown)) state.crown = best[0].id;
+}
+
+function endRoundIfDecided(state, justDied) {
+  const alive = state.snakes.filter((s) => s.alive);
+  if (alive.length > 1 && state.timer > 0) return;
+
+  const winner = [...(alive.length ? alive : justDied)].sort((a, b) => b.score - a.score)[0];
+  if (winner) winner.score += WIN_BONUS;
+  state.winner = winner ? { id: winner.id, name: winner.name, c: winner.c } : null;
+  state.phase = 'over';
+  state.timer = OVER_TICKS;
+  state.events.push({ type: 'end', id: winner?.id });
 }
 
 export function step(state, rand = Math.random) {
+  const tuning = state.tuning || DEFAULT_TUNING;
   state.tick++;
   state.events = [];
   refill(state, rand);
@@ -175,52 +394,84 @@ export function step(state, rand = Math.random) {
       state.timer = ROUND_TICKS;
     } else {
       state.round++;
-      Object.assign(state, { phase: 'countdown', timer: COUNTDOWN_TICKS, winner: null, crown: null, snakes: [], food: [] });
+      Object.assign(state, {
+        phase: 'countdown',
+        timer: COUNTDOWN_TICKS,
+        winner: null,
+        crown: null,
+        snakes: [],
+        food: [],
+      });
     }
     return;
   }
+
   state.timer--;
-  const taken = occupied(state);
   const live = [];
 
   for (const s of state.snakes) {
     if (!s.alive) continue;
     if (s.fast > 0) s.fast--;
     if (s.ghost > 0) s.ghost--;
-    if (s.bot || !state.manual[s.id]) s.d = steer(state, s, taken, rand);
-    else if (s.q.length) s.d = s.q.shift();
+    if (s.bot || !state.manual[s.id]) botSteer(state, s, rand);
+    const turnRate = currentTurn(s, tuning);
+    // Left steer is negative; heading grows counterclockwise, so left increases heading.
+    s.heading = wrapAngle(s.heading - s.steer * turnRate * DT);
+    s.speed = currentSpeed(s, tuning);
+    s.x += Math.cos(s.heading) * s.speed * DT;
+    s.y += Math.sin(s.heading) * s.speed * DT;
+    s.trail.push([s.x, s.y]);
+    if (s.trail.length > TRAIL_MAX) s.trail.splice(0, s.trail.length - TRAIL_MAX);
+    if (s.grow > 0) {
+      s.length++;
+      s.grow--;
+    }
+    sampleBody(s);
+    s.d = s.heading;
     live.push(s);
   }
 
-  // A chilli buys a second move each tick.
-  const dead = move(state, live);
-  const sprinters = live.filter((s) => s.alive && s.fast > 0);
-  if (sprinters.length) dead.push(...move(state, sprinters));
+  for (const s of live) eat(state, s);
+
+  const dead = [];
+  for (const s of live) {
+    if (hitsWall(s.x, s.y)) {
+      dead.push([s, null]);
+      continue;
+    }
+    if (s.ghost > 0) continue;
+    let killer = null;
+    for (const other of state.snakes) {
+      if (!other.alive) continue;
+      if (other.ghost > 0 && other !== s) continue;
+      if (hitsBody(s.x, s.y, other, other === s)) {
+        killer = other;
+        break;
+      }
+    }
+    if (killer) dead.push([s, killer]);
+  }
+
+  for (const [s, killer] of dead) kill(state, s, killer);
+  for (const [s] of dead) {
+    burst(state, s);
+    s.segs = [];
+    s.b = [];
+    s.trail = [];
+  }
 
   endRoundIfDecided(state, dead.map(([s]) => s));
   passCrown(state);
 }
 
-// The crown goes to the top scorer still playing. On a tie, whoever had it keeps it.
-function passCrown(state) {
-  const alive = state.snakes.filter((s) => s.alive);
-  if (!alive.length) return;
-  const top = Math.max(...alive.map((s) => s.score));
-  const best = alive.filter((s) => s.score === top);
-  if (!top) state.crown = null;
-  else if (!best.some((s) => s.id === state.crown)) state.crown = best[0].id;
-}
-
-// Last snake standing wins. The round also ends when every human is out, or on time.
-function endRoundIfDecided(state, justDied) {
-  const alive = state.snakes.filter((s) => s.alive);
-  const humans = state.snakes.filter((s) => !s.bot);
-  if (alive.length > 1 && state.timer > 0 && (!humans.length || humans.some((s) => s.alive))) return;
-
-  const winner = [...(alive.length ? alive : justDied)].sort((a, b) => b.score - a.score)[0];
-  if (winner) winner.score += WIN_BONUS;
-  state.winner = winner ? { id: winner.id, name: winner.name, c: winner.c } : null;
-  state.phase = 'over';
-  state.timer = OVER_TICKS;
-  state.events.push({ type: 'end', id: winner?.id });
-}
+export const CONST = {
+  HEAD_R,
+  BODY_R,
+  SEG_SPACE,
+  NECK_SKIP,
+  PICKUP_R,
+  START_LEN,
+  FOOD_COUNT,
+  FAST_TICKS,
+  GHOST_TICKS,
+};
