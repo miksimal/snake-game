@@ -93,9 +93,13 @@ export function connectRoom({ url, room, id, token, name, onState, onStatus, onI
         onState(data);
       }
     });
-    ws.addEventListener('close', () => {
+    ws.addEventListener('close', (event) => {
       clearInterval(pingTimer);
       if (closed) return;
+      if (event.code === 4000) {
+        setStatus('replaced');
+        return;
+      }
       const wait = Math.min(8000, 500 * 2 ** attempt);
       attempt++;
       setStatus('reconnecting');

@@ -61,6 +61,7 @@ function renderStatus(extra = {}) {
   const playersOnline = extra.players ?? 0;
   if (netStatus === 'connecting') $('#status').textContent = 'connecting…';
   else if (netStatus === 'reconnecting') $('#status').textContent = 'reconnecting…';
+  else if (netStatus === 'replaced') $('#status').textContent = 'seat open in another tab';
   else if (extra.seat === 'queue') $('#status').textContent = `online · queue #${extra.queue || 1}`;
   else $('#status').textContent = `online · ${playersOnline} in ${room}`;
 }
