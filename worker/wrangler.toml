@@ -2,11 +2,10 @@ name = "snake-arena"
 main = "src/index.js"
 compatibility_date = "2024-12-30"
 
-# Frontend files live at the repo root. Wrangler runs from /worker, so the
-# assets directory is the parent folder. Root .assetsignore keeps Worker
-# source, tests, and docs out of the public upload.
+# Frontend files live in worker/public so Workers Builds can keep
+# Root directory: /worker and deploy with no extra build command.
 [assets]
-directory = ".."
+directory = "./public"
 run_worker_first = [ "/health", "/ws/*" ]
 
 [[durable_objects.bindings]]

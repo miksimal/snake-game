@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import {
   createState, syncPlayers, step, steer, SIZE, COUNTDOWN_TICKS, ROUND_TICKS,
   DONUT, CHILLI, GHOST, CONST, DT, DEFAULT_TUNING,
-} from './game.js';
+} from './worker/public/game.js';
 
 function mulberry32(a) {
   return function rand() {
@@ -286,13 +286,13 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
     createRoom, joinRoom, leaveRoom, steerPlayer, tickRoom, snapshot,
     shouldRun, seatInfo, sanitizeRoom, SNAPSHOT_EVERY, GRACE_MS,
   } = await import('./worker/room.js');
-  const { serverUrl, roomSlug } = await import('./net.js');
+  const { serverUrl, roomSlug } = await import('./worker/public/net.js');
 
   assert.equal(serverUrl('', ''), '', 'missing Worker URL falls back to solo');
   assert.equal(serverUrl('wss://arena.example', ''), 'wss://arena.example');
   assert.equal(serverUrl('', '?server=wss://override.example'), 'wss://override.example');
   assert.equal(serverUrl('wss://arena.example', '?solo=1'), '', '?solo=1 forces local play');
-  const { MULTIPLAYER_URL, defaultMultiplayerUrl } = await import('./config.js');
+  const { MULTIPLAYER_URL, defaultMultiplayerUrl } = await import('./worker/public/config.js');
   assert.equal(MULTIPLAYER_URL, '', 'Node has no page origin, so the default Worker URL is empty');
   assert.equal(
     defaultMultiplayerUrl({ protocol: 'https:', host: 'snake-arena.miksimal.workers.dev' }),
@@ -326,7 +326,7 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   );
   assert.equal(roomSlug('Friday Night!'), 'fridaynight');
   assert.equal(roomSlug('-friday'), 'friday');
-  const { roomLink } = await import('./net.js');
+  const { roomLink } = await import('./worker/public/net.js');
   const invite = new URL(roomLink('friday', 'https://snake.example/?solo=1&room=main&server=wss://arena.example'));
   assert.equal(invite.searchParams.get('room'), 'friday');
   assert.equal(invite.searchParams.get('solo'), null, 'invite links drop solo and keep the room code');

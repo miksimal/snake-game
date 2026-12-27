@@ -17,7 +17,7 @@ The page talks to the Worker on the same origin. Add `?solo=1` to force local so
 
 ## Architecture
 
-`game.js` is a pure simulation: fixed `dt = 1/60`, continuous heading, trail-sampled bodies, circle collisions, and whisker-steering bots. The same module runs in the browser for solo play and inside `ArenaRoom` for multiplayer.
+`worker/public/game.js` is a pure simulation: fixed `dt = 1/60`, continuous heading, trail-sampled bodies, circle collisions, and whisker-steering bots. The same module runs in the browser for solo play and inside `ArenaRoom` for multiplayer.
 
 The `snake-arena` Worker serves the static frontend with Workers Static Assets and hosts the multiplayer Durable Object. `/health` and `/ws/:room` run on the Worker; every other matching file is served as a static asset.
 
@@ -25,12 +25,12 @@ The Worker ticks a room at 60 Hz only while a human is connected or still inside
 
 | File | Job |
 |---|---|
-| `game.js` | Continuous rules: movement, steering, walls, treats, bots |
+| `worker/public/game.js` | Continuous rules: movement, steering, walls, treats, bots |
 | `worker/` | Cloudflare Worker + SQLite Durable Object rooms |
-| `.assetsignore` | Keeps Worker source, tests, and docs out of the public asset upload |
-| `net.js` | WebSocket client, reconnect, solo fallback helpers |
-| `render.js`, `party.js`, `emoji.js` | 3D stadium, cameras, radar, winner shows |
-| `main.js`, `swipe.js`, `audio.js` | Local or networked loop, steer pad, sound |
+| `worker/public/` | Static frontend served by Workers Static Assets |
+| `worker/public/net.js` | WebSocket client, reconnect, solo fallback helpers |
+| `worker/public/render.js`, `party.js`, `emoji.js` | 3D stadium, cameras, radar, winner shows |
+| `worker/public/main.js`, `swipe.js`, `audio.js` | Local or networked loop, steer pad, sound |
 
 ## Deploy
 
@@ -40,7 +40,7 @@ Cloudflare Workers Builds deploys `snake-arena` from this repo:
 - Build command: none
 - Deploy command: `npx wrangler deploy`
 
-`worker/wrangler.toml` points `[assets]` at the repo root (`directory = ".."`), so the existing Builds settings keep working. Preview deployments use the `[previews]` Durable Object binding, serve the same static frontend, and connect to their own Preview Worker.
+`worker/wrangler.toml` serves `[assets]` from `worker/public`, so the existing Builds settings keep working. Preview deployments use the `[previews]` Durable Object binding, serve the same static frontend, and connect to their own Preview Worker.
 
 To deploy by hand: `cd worker && npx wrangler login && npx wrangler deploy`.
 
