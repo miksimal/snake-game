@@ -8,16 +8,20 @@ function makeId() {
   return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function playerSession() {
+function sessionKey(scope = '') {
+  return scope ? `snake-session:${scope}` : 'snake-session';
+}
+
+export function playerSession(scope = '') {
   try {
-    const saved = JSON.parse(sessionStorage.getItem('snake-session') || 'null');
+    const saved = JSON.parse(sessionStorage.getItem(sessionKey(scope)) || 'null');
     if (saved?.id && saved?.token) return saved;
   } catch {}
   return { id: makeId(), token: '' };
 }
 
-export function saveSession(session) {
-  try { sessionStorage.setItem('snake-session', JSON.stringify(session)); } catch {}
+export function saveSession(session, scope = '') {
+  try { sessionStorage.setItem(sessionKey(scope), JSON.stringify(session)); } catch {}
 }
 
 export function playerId() {
@@ -35,6 +39,7 @@ export function serverUrl(configUrl, search = '') {
 }
 
 export function connectRoom({ url, room, id, token, name, onState, onStatus, onIdentity }) {
+  const scope = `${url}|${room}`;
   let ws = null;
   let closed = false;
   let attempt = 0;
@@ -80,7 +85,7 @@ export function connectRoom({ url, room, id, token, name, onState, onStatus, onI
       try { data = JSON.parse(event.data); } catch { return; }
       if (data.type === 'welcome' && data.id && data.token) {
         session = { id: data.id, token: data.token };
-        saveSession(session);
+        saveSession(session, scope);
         onIdentity?.(session);
       }
       if (data.type === 'welcome' || data.type === 'state') {

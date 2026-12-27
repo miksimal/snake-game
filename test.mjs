@@ -371,6 +371,17 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   tickRoom(crowded, t0 + 10, rand);
   assert.equal(seatInfo(crowded, crowd[6].id, t0 + 10).seat, 'queue', 'seventh human waits in queue');
   assert.equal(snapshot(crowded, t0 + 10, crowd[0].id, false).players, 7);
+
+  const welcome = {
+    ...snapshot(playing, t0, pilot.id, false),
+    type: 'welcome',
+    id: pilot.id,
+    token: pilot.token,
+  };
+  assert.equal(welcome.type, 'welcome', 'welcome replies keep their type after the snapshot is attached');
+  assert.equal(welcome.token, pilot.token);
+  const again = joinRoom(playing, { id: welcome.id, token: welcome.token, name: 'A' }, t0 + 20);
+  assert.equal(again.id, pilot.id, 'a welcome token reattaches the same seat');
 }
 
 console.log('ok');

@@ -12,7 +12,7 @@ const ANIMALS = ['Cobra', 'Mamba', 'Viper', 'Python', 'Adder', 'Boa', 'Krait', '
 const params = new URLSearchParams(location.search);
 const room = roomSlug(params.get('room') || 'main');
 const backend = serverUrl(MULTIPLAYER_URL, location.search);
-const session = playerSession();
+const session = playerSession(`${backend}|${room}`);
 let id = session.id;
 const randomName = `${ANIMALS[Math.floor(Math.random() * ANIMALS.length)]}-${Math.floor(10 + Math.random() * 90)}`;
 const cleanName = (v) => v.trim().slice(0, 14);

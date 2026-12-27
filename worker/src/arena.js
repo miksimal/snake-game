@@ -97,10 +97,10 @@ export class ArenaRoom {
       ws.serializeAttachment({ id: person.id });
       this.startLoop();
       this.send(ws, {
+        ...snapshot(this.room, Date.now(), person.id, false),
         type: 'welcome',
         id: person.id,
         token: person.token,
-        ...snapshot(this.room, Date.now(), person.id, false),
       });
       await this.persist();
       return;
