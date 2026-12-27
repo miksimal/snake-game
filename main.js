@@ -187,7 +187,7 @@ view.setTuning(state.tuning);
 $('#mute').textContent = audio.muted ? 'Muted' : 'Sound on';
 
 addEventListener('keydown', (e) => {
-  if (e.target === input) return;
+  if (e.target === input || e.target.closest?.('#tune, input, button, textarea, select')) return;
   audio.unlock();
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { keys.left = true; e.preventDefault(); }
   if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { keys.right = true; e.preventDefault(); }
