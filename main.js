@@ -5,9 +5,14 @@ import {
 import { createSteerPad } from './swipe.js';
 import { createAudio } from './audio.js';
 import { crashLine, treatLine, SHOWS } from './words.js';
+import { MULTIPLAYER_URL } from './config.js';
+import { connectRoom, playerId, roomSlug, serverUrl } from './net.js';
 
 const ANIMALS = ['Cobra', 'Mamba', 'Viper', 'Python', 'Adder', 'Boa', 'Krait', 'Racer'];
-const id = 'local-player';
+const params = new URLSearchParams(location.search);
+const room = roomSlug(params.get('room') || 'main');
+const backend = serverUrl(MULTIPLAYER_URL, location.search);
+const id = playerId();
 const randomName = `${ANIMALS[Math.floor(Math.random() * ANIMALS.length)]}-${Math.floor(10 + Math.random() * 90)}`;
 const cleanName = (v) => v.trim().slice(0, 14);
 let saved = '';
@@ -20,12 +25,18 @@ const audio = createAudio();
 const state = createState();
 state.tuning = { ...DEFAULT_TUNING };
 const players = () => [{ id, name }];
+const multiplayer = !!backend;
+let net = null;
+let netStatus = multiplayer ? 'connecting' : 'solo';
+let snapAt = performance.now();
+const SNAP_MS = TICK_MS * 3;
 
 const keys = { left: false, right: false };
 let padSteer = 0;
 let acc = 0;
 let last = performance.now();
 let camMode = 'fp';
+let lastSentSteer = 0;
 
 function currentSteer() {
   if (keys.left && !keys.right) return -1;
@@ -39,6 +50,18 @@ function announce(e) {
   $('#feed').prepend(li);
   while ($('#feed').children.length > 3) $('#feed').lastChild.remove();
   setTimeout(() => li.remove(), 3500);
+}
+
+function renderStatus(extra = {}) {
+  if (!multiplayer) {
+    $('#status').textContent = 'solo vs bots';
+    return;
+  }
+  const playersOnline = extra.players ?? 0;
+  if (netStatus === 'connecting') $('#status').textContent = 'connecting…';
+  else if (netStatus === 'reconnecting') $('#status').textContent = 'reconnecting…';
+  else if (extra.seat === 'queue') $('#status').textContent = `online · queue #${extra.queue || 1}`;
+  else $('#status').textContent = `online · ${playersOnline} in ${room}`;
 }
 
 function renderBanner() {
@@ -56,8 +79,8 @@ function renderBanner() {
   } else if (me?.alive && ROUND_TICKS - state.timer < 70) {
     title = 'SSSLITHER!';
   } else if (!me?.alive) {
-    title = me ? "You're out" : 'Round starting';
-    sub = 'Watch the bots or wait for the next round';
+    title = me ? "You're out" : (state.seat === 'queue' ? 'In the queue' : 'Round starting');
+    sub = state.seat === 'queue' ? 'You slither in when a seat opens' : 'Watch the bots or wait for the next round';
     quiet = true;
   }
   const el = $('#banner');
@@ -102,29 +125,35 @@ function setCamera(mode) {
 }
 
 function applyTuneFromForm(event) {
-  const next = { ...state.tuning };
+  const next = { ...(state.tuning || DEFAULT_TUNING) };
   const key = event?.target?.name;
   if (key && key in DEFAULT_TUNING) next[key] = Number(event.target.value);
-  else {
-    const data = new FormData($('#tune'));
-    for (const name of Object.keys(DEFAULT_TUNING)) {
-      if (data.get(name) != null) next[name] = Number(data.get(name));
-    }
+  if (multiplayer) {
+    view.setTuning({
+      camHeight: next.camHeight,
+      camDistance: next.camDistance,
+      camBank: next.camBank,
+    });
+    return;
   }
   state.tuning = next;
   view.setTuning(next);
 }
 
 function fillTuneForm() {
-  for (const [key, value] of Object.entries(state.tuning)) {
+  for (const [key, value] of Object.entries(state.tuning || DEFAULT_TUNING)) {
     const input = $(`#tune [name="${key}"]`);
     if (input) input.value = value;
+  }
+  for (const key of ['turnSpeed', 'baseSpeed', 'chilliMult']) {
+    const input = $(`#tune [name="${key}"]`);
+    if (input) input.disabled = multiplayer;
   }
 }
 
 function onEvents() {
   const me = state.snakes.find((s) => s.id === id);
-  for (const e of state.events) {
+  for (const e of state.events || []) {
     if (e.type === 'power' || e.type === 'eat') {
       if (e.type === 'power') announce(e);
       if (e.id === id) audio.pickup(e.kind);
@@ -145,6 +174,34 @@ function onEvents() {
   $('#speedlines').hidden = !(me?.alive && me.fast > 0 && camMode === 'fp');
 }
 
+function applySnapshot(next) {
+  const snap = {
+    ...next,
+    snakes: (next.snakes || []).map((s) => ({ ...s, segs: (s.segs || []).map((p) => [p[0], p[1]]) })),
+    food: (next.food || []).map((f) => ({ ...f })),
+    events: next.events || [],
+  };
+  Object.assign(state, snap);
+  snapAt = performance.now();
+  view.update(snap, 0);
+  if (next.tuning) {
+    view.setTuning({
+      ...next.tuning,
+      camHeight: Number($('#tune [name="camHeight"]')?.value) || next.tuning.camHeight,
+      camDistance: Number($('#tune [name="camDistance"]')?.value) || next.tuning.camDistance,
+      camBank: Number($('#tune [name="camBank"]')?.value) || 0,
+    });
+    for (const key of ['turnSpeed', 'baseSpeed', 'chilliMult']) {
+      const input = $(`#tune [name="${key}"]`);
+      if (input) input.value = next.tuning[key];
+    }
+  }
+  onEvents();
+  renderLive();
+  renderBanner();
+  renderStatus(next);
+}
+
 function tickSim() {
   const input = currentSteer();
   if (input !== 0 || state.manual[id]) steer(state, id, input);
@@ -156,8 +213,23 @@ function tickSim() {
   renderBanner();
 }
 
+function sendSteer() {
+  const value = currentSteer();
+  if (value !== 0) $('#hint').hidden = true;
+  if (!multiplayer) return;
+  if (value === lastSentSteer) return;
+  lastSentSteer = value;
+  net?.steer(value);
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
+  if (multiplayer) {
+    sendSteer();
+    const alpha = Math.min(1, (now - snapAt) / SNAP_MS);
+    view.update(state, alpha);
+    return;
+  }
   acc += now - last;
   last = now;
   if (acc > 250) acc = 250;
@@ -168,12 +240,20 @@ function frame(now) {
   view.update(state, acc / TICK_MS);
 }
 
+function roomLink(code = room) {
+  const next = new URL(location.href);
+  next.searchParams.set('room', code);
+  if (params.get('server')) next.searchParams.set('server', params.get('server'));
+  return next.toString();
+}
+
 const input = $('#name');
 input.value = name;
 input.addEventListener('change', () => {
   name = cleanName(input.value) || randomName;
   input.value = name;
   try { localStorage.setItem('snake-name', name); } catch {}
+  net?.rename(name);
 });
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
 
@@ -184,6 +264,21 @@ $('#mute').addEventListener('click', () => {
 });
 $('#tune-toggle').addEventListener('click', () => {
   $('#tune').hidden = !$('#tune').hidden;
+});
+$('#invite').addEventListener('click', async () => {
+  const link = roomLink();
+  try {
+    if (navigator.share) await navigator.share({ title: 'Snake Arena', url: link });
+    else {
+      await navigator.clipboard.writeText(link);
+      $('#invite').textContent = 'Copied';
+      setTimeout(() => { $('#invite').textContent = 'Invite'; }, 1200);
+    }
+  } catch {}
+});
+$('#new-room').addEventListener('click', () => {
+  const code = Math.random().toString(36).slice(2, 8);
+  location.href = roomLink(code);
 });
 $('#tune').addEventListener('input', applyTuneFromForm);
 fillTuneForm();
@@ -215,7 +310,23 @@ addEventListener('pointercancel', (e) => { if (e.isPrimary) pad.end(); });
 addEventListener('contextmenu', (e) => { if (e.target !== input) e.preventDefault(); });
 board.addEventListener('pointerdown', () => input.blur());
 
-syncPlayers(state, players());
-renderLive();
-renderBanner();
+if (multiplayer) {
+  renderStatus();
+  net = connectRoom({
+    url: backend,
+    room,
+    id,
+    name,
+    onState: applySnapshot,
+    onStatus(info) {
+      netStatus = info.status;
+      renderStatus(info);
+    },
+  });
+} else {
+  syncPlayers(state, players());
+  renderLive();
+  renderBanner();
+  renderStatus();
+}
 requestAnimationFrame(frame);

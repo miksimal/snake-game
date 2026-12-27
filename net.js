@@ -1,173 +1,101 @@
-// Realtime multiplayer is parked for this prototype. The live game runs locally
-// in main.js so playtesting needs no Supabase keys. This module keeps the old
-// host/broadcast shape, now speaking continuous steer() and 60 Hz ticks, so a
-// later Cloudflare Durable Object layer can reuse the same simulation.
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { createState, syncPlayers, step, steer, TICK_MS } from './game.js';
-
-export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
-
+// Cloudflare WebSocket client. Solo mode never imports a backend.
 export const MAX_PLAYERS = 6;
-const SILENCE_MS = 2000;
 
-export function joinArena({ room, id, name, onState, onStatus, seats = MAX_PLAYERS }) {
-  const lobby = supabase.channel(`lobby:${room}`, { config: { presence: { key: id } } });
+export function playerId() {
+  try {
+    const saved = sessionStorage.getItem('snake-player');
+    if (saved) return saved;
+    const id = crypto.randomUUID();
+    sessionStorage.setItem('snake-player', id);
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
 
-  let state = createState();
-  let players = [];
-  let hostId = null;
-  let hostTimer = null;
-  let practice = null;
-  let game = null;
-  let gameReady = false;
-  let switching = Promise.resolve();
-  let joinedAt = Date.now();
-  let ready = false;
-  let lastStateAt = Date.now();
-  const silent = new Set();
-  const key = (p) => `${p.id}:${p.joinedAt}`;
+export function roomSlug(value) {
+  const slug = String(value || 'main').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32);
+  return slug || 'main';
+}
 
-  const present = () => players.filter((p) => !silent.has(key(p)));
-  const seated = () => present().slice(0, seats);
-  const isHost = () => hostId === id;
+export function serverUrl(configUrl, search = '') {
+  const params = new URLSearchParams(search);
+  return (params.get('server') || configUrl || '').replace(/\/$/, '');
+}
 
-  function stopHosting() {
-    clearInterval(hostTimer);
-    hostTimer = null;
+export function connectRoom({ url, room, id, name, onState, onStatus }) {
+  let ws = null;
+  let closed = false;
+  let attempt = 0;
+  let lastSteer = null;
+  let pingTimer = null;
+  let retryTimer = null;
+  let status = 'connecting';
+
+  const setStatus = (next, extra = {}) => {
+    status = next;
+    onStatus({ status, players: extra.players ?? 0, queue: extra.queue ?? 0, seat: extra.seat ?? null });
+  };
+
+  function wsUrl() {
+    const base = url.replace(/^http/, 'ws');
+    return `${base}/ws/${encodeURIComponent(room)}`;
   }
 
-  function tick() {
-    const here = seated();
-    syncPlayers(state, here);
-    step(state);
-    state.host = id;
-    if (here.length > 1 && gameReady) game.send({ type: 'broadcast', event: 'state', payload: state });
-    onState(state, false);
+  function send(payload) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
   }
 
-  function receive({ payload }) {
-    if (isHost()) {
-      if (payload.tick <= state.tick) return;
-      stopHosting();
-      hostId = null;
-      joinedAt = Date.now();
-      track();
-    }
-    lastStateAt = Date.now();
-    state = payload;
-    players.filter((p) => p.id === payload.host).forEach((p) => silent.delete(key(p)));
-    onState(state, false);
-  }
-
-  function useGame(wanted) {
-    switching = switching.then(async () => {
-      if (wanted && !game) {
-        const channel = supabase.channel(`game:${room}`, { config: { broadcast: { self: false } } });
-        game = channel;
-        channel
-          .on('broadcast', { event: 'state' }, receive)
-          .on('broadcast', { event: 'steer' }, ({ payload }) => {
-            if (isHost()) steer(state, payload.id, payload.value);
-          })
-          .subscribe((status) => {
-            if (game !== channel) return;
-            gameReady = status === 'SUBSCRIBED';
-            if (gameReady) lastStateAt = Date.now();
-          });
-      } else if (!wanted && game) {
-        const old = game;
-        game = null;
-        gameReady = false;
-        await supabase.removeChannel(old);
+  function open() {
+    if (closed) return;
+    setStatus(attempt ? 'reconnecting' : 'connecting');
+    ws = new WebSocket(wsUrl());
+    ws.addEventListener('open', () => {
+      attempt = 0;
+      send({ type: 'hello', id, name });
+      setStatus('online');
+      clearInterval(pingTimer);
+      pingTimer = setInterval(() => send({ type: 'ping', t: Date.now() }), 15000);
+    });
+    ws.addEventListener('message', (event) => {
+      let data;
+      try { data = JSON.parse(event.data); } catch { return; }
+      if (data.type === 'welcome' || data.type === 'state') {
+        setStatus('online', data);
+        onState(data);
       }
     });
-  }
-
-  function usePractice(wanted) {
-    if (wanted && !practice) {
-      const local = { state: createState() };
-      local.timer = setInterval(() => {
-        syncPlayers(local.state, [{ id, name }]);
-        step(local.state);
-        onState(local.state, true);
-      }, TICK_MS);
-      practice = local;
-    } else if (!wanted && practice) {
-      clearInterval(practice.timer);
-      practice = null;
-    }
-  }
-
-  function elect() {
-    const line = present();
-    const place = line.findIndex((p) => p.id === id);
-    const queue = place >= seats ? place - seats + 1 : 0;
-    const playing = place >= 0 && !queue;
-    hostId = line[0]?.id ?? null;
-    useGame(playing);
-    usePractice(queue > 0);
-    if (playing && isHost()) {
-      if (!hostTimer) hostTimer = setInterval(tick, TICK_MS);
-    } else {
-      stopHosting();
-    }
-    onStatus({ players: players.length, host: playing && isHost(), queue });
-  }
-
-  const track = () => { if (!document.hidden) lobby.track({ name, joinedAt }); };
-
-  let checkedAt = Date.now();
-  setInterval(() => {
-    if (Date.now() - checkedAt > 1000) lastStateAt = Date.now();
-    checkedAt = Date.now();
-    if (!gameReady || document.hidden || isHost()) return;
-    const line = seated();
-    const place = line.findIndex((p) => p.id === id);
-    if (place < 1 || Date.now() - lastStateAt < SILENCE_MS * place) return;
-    line.slice(0, place).forEach((p) => silent.add(key(p)));
-    elect();
-  }, 250);
-
-  lobby
-    .on('presence', { event: 'sync' }, () => {
-      players = Object.entries(lobby.presenceState())
-        .map(([pid, metas]) => ({ id: pid, ...metas[metas.length - 1] }))
-        .sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id));
-      elect();
-    })
-    .subscribe((status) => {
-      ready = status === 'SUBSCRIBED';
-      if (ready) track();
-      else onStatus({ error: status });
+    ws.addEventListener('close', () => {
+      clearInterval(pingTimer);
+      if (closed) return;
+      const wait = Math.min(8000, 500 * 2 ** attempt);
+      attempt++;
+      setStatus('reconnecting');
+      retryTimer = setTimeout(open, wait);
     });
+    ws.addEventListener('error', () => {
+      try { ws.close(); } catch {}
+    });
+  }
 
-  document.addEventListener('visibilitychange', () => {
-    if (!ready) return;
-    if (document.hidden) {
-      stopHosting();
-      usePractice(false);
-      useGame(false);
-      hostId = null;
-      lobby.untrack();
-    } else {
-      joinedAt = Date.now();
-      track();
-    }
-  });
+  open();
 
   return {
+    get status() { return status; },
+    steer(value) {
+      if (value === lastSteer) return;
+      lastSteer = value;
+      send({ type: 'steer', value });
+    },
     rename(next) {
       name = next;
-      if (ready) track();
+      send({ type: 'rename', name });
     },
-    steer(value) {
-      if (practice) steer(practice.state, id, value);
-      else if (isHost()) steer(state, id, value);
-      else if (gameReady) game.send({ type: 'broadcast', event: 'steer', payload: { id, value } });
-    },
-    turn(value) {
-      this.steer(value);
+    close() {
+      closed = true;
+      clearTimeout(retryTimer);
+      clearInterval(pingTimer);
+      try { ws?.close(); } catch {}
     },
   };
 }

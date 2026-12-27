@@ -1,3 +1,4 @@
-// The publishable key is meant to ship to browsers; Row Level Security guards the data.
-export const SUPABASE_URL = 'https://gujstzvrxceqfgouoihk.supabase.co';
-export const SUPABASE_KEY = 'sb_publishable_gasTEi1wzgUiOBLdJg995Q_J73cL53z';
+// Leave MULTIPLAYER_URL empty to keep the Vercel preview in local solo-vs-bots mode.
+// After deploying the Worker, set this to wss://<your-worker>.workers.dev
+// Override for a session with ?server=wss://...
+export const MULTIPLAYER_URL = '';

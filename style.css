@@ -34,6 +34,7 @@ main { position: relative; height: min(72vh, 720px); min-height: 360px; }
 #hint[hidden] { display: none; }
 #hud { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; flex-wrap: wrap; z-index: 2; }
 #hud button, #tune-toggle { font-size: 12px; padding: 6px 10px; }
+#invite, #new-room { background: #26335c; color: #e2e8f0; }
 #panels { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; margin-bottom: 4px; }
 ol { list-style: none; font-size: 13px; }

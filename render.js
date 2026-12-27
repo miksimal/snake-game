@@ -176,10 +176,14 @@ export function createRenderer(canvas, labels, minimap, myId) {
   }
 
   function update(state, nextAlpha = 1) {
+    alpha = nextAlpha;
+    if (cur && state.tick === cur.tick && state.phase === cur.phase) {
+      cur = state;
+      return;
+    }
     prev = cur;
     cur = state;
-    alpha = nextAlpha;
-    for (const e of state.events) {
+    for (const e of state.events || []) {
       if (e.type === 'death') {
         const old = prev?.snakes.find((s) => s.id === e.id) ?? state.snakes.find((s) => s.id === e.id);
         burst(e.x ?? old?.x ?? SIZE / 2, e.y ?? old?.y ?? SIZE / 2, COLORS[(old?.c ?? 0) % 8], 22, 0.7);
