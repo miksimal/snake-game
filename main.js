@@ -346,7 +346,7 @@ async function startPlay() {
   const fallback = setTimeout(() => {
     if (!welcomed) startSolo();
   }, 4000);
-  lastSentSteer = null;
+  lastSentSteer = 0;
   net = connectRoom({
     url: backend,
     room,
