@@ -1,3 +1,3 @@
-// The publishable key is meant to ship to browsers; Row Level Security guards the data.
-export const SUPABASE_URL = 'https://gujstzvrxceqfgouoihk.supabase.co';
-export const SUPABASE_KEY = 'sb_publishable_gasTEi1wzgUiOBLdJg995Q_J73cL53z';
+// Live Cloudflare Worker for room multiplayer.
+// Use ?solo=1 to force local solo-vs-bots, or ?server=wss://... to override.
+export const MULTIPLAYER_URL = 'wss://snake-arena.miksimal.workers.dev';

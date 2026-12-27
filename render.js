@@ -1,51 +1,70 @@
-// three.js view of the game state. Reads state, never changes it.
+// three.js view of the continuous game state. Reads state, never changes it.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
-import { SIZE, TICK_MS, DIRS, DONUT, CHILLI, GHOST } from './game.js';
+import { SIZE, DONUT, CHILLI, GHOST, DEFAULT_TUNING } from './game.js';
 import { emoji } from './emoji.js';
 import { createParty } from './party.js';
 
 export const COLORS = ['#4ade80', '#38bdf8', '#facc15', '#c084fc', '#fb923c', '#f472b6', '#2dd4bf', '#f87171'];
-const MAX_SEGMENTS = 500; // per colour
+const MAX_SEGMENTS = 700;
 
-export function createRenderer(canvas, labels, myId) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+export function createRenderer(canvas, labels, minimap, myId) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#0b1020');
+  scene.background = new THREE.Color('#070b16');
+  scene.fog = new THREE.Fog('#070b16', 28, 78);
 
-  // Tilted camera, pulled back until the whole board fits.
-  const camera = new THREE.PerspectiveCamera(36, 1, 1, 200);
+  const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 220);
   const half = SIZE / 2;
-  const corners = [[-half, -half], [half, -half], [-half, half], [half, half]];
-  for (let dist = 30; dist < 120; dist += 0.5) {
-    camera.position.set(0, dist * 0.9, dist * 0.44);
-    camera.lookAt(0, 0, 1);
-    camera.updateMatrixWorld();
-    const fits = corners.every(([x, z]) => {
-      const p = new THREE.Vector3(x, 0.5, z).project(camera);
-      return Math.abs(p.x) < 0.98 && Math.abs(p.y) < 0.98;
-    });
-    if (fits) break;
-  }
-  const home = camera.position.clone();
+  const world = (v) => v - half;
 
-  scene.add(new THREE.HemisphereLight('#cbd5ff', '#10131f', 1.4));
-  const sun = new THREE.DirectionalLight('#ffffff', 1.6);
-  sun.position.set(-10, 25, 12);
+  scene.add(new THREE.HemisphereLight('#9fb4ff', '#0a0d18', 1.15));
+  const sun = new THREE.DirectionalLight('#ffffff', 1.35);
+  sun.position.set(-12, 28, 10);
   scene.add(sun);
+  const rim = new THREE.PointLight('#4ade80', 40, 50);
+  rim.position.set(0, 10, 0);
+  scene.add(rim);
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), new THREE.MeshStandardMaterial({ color: '#131c33' }));
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(SIZE, SIZE),
+    new THREE.MeshStandardMaterial({ color: '#0d1528', roughness: 0.85, metalness: 0.15 }),
+  );
   floor.rotation.x = -Math.PI / 2;
   scene.add(floor);
-  const grid = new THREE.GridHelper(SIZE, SIZE, '#26335c', '#1d2745');
-  grid.position.y = 0.01;
+
+  const grid = new THREE.GridHelper(SIZE, 30, '#1f6f62', '#163044');
+  grid.position.y = 0.02;
   scene.add(grid);
-  const edge = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(SIZE, 0.6, SIZE)),
-    new THREE.LineBasicMaterial({ color: '#4ade80' }),
-  );
-  edge.position.y = 0.3;
-  scene.add(edge);
+
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: '#102033', emissive: '#123c3a', emissiveIntensity: 0.35, roughness: 0.4,
+  });
+  const neonMat = new THREE.MeshBasicMaterial({ color: '#4ade80' });
+  const wallH = 2.4;
+  const walls = [
+    [0, wallH / 2, -half, SIZE + 0.4, wallH, 0.35],
+    [0, wallH / 2, half, SIZE + 0.4, wallH, 0.35],
+    [-half, wallH / 2, 0, 0.35, wallH, SIZE + 0.4],
+    [half, wallH / 2, 0, 0.35, wallH, SIZE + 0.4],
+  ];
+  for (const [x, y, z, w, h, d] of walls) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(w + 0.05, 0.08, d + 0.05), neonMat);
+    strip.position.set(x, wallH + 0.02, z);
+    scene.add(strip);
+  }
+  for (const [x, z] of [[-half, -half], [half, -half], [-half, half], [half, half]]) {
+    const pylon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.34, 5.2, 10),
+      new THREE.MeshStandardMaterial({ color: '#16324a', emissive: '#38bdf8', emissiveIntensity: 0.7 }),
+    );
+    pylon.position.set(x, 2.6, z);
+    scene.add(pylon);
+  }
 
   function pool(geometry, material, count) {
     const mesh = new THREE.InstancedMesh(geometry, material, count);
@@ -54,26 +73,41 @@ export function createRenderer(canvas, labels, myId) {
     scene.add(mesh);
     return mesh;
   }
-  const glow = (color, strength) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: strength, roughness: 0.35 });
+  const glow = (color, strength) => new THREE.MeshStandardMaterial({
+    color, emissive: color, emissiveIntensity: strength, roughness: 0.32,
+  });
 
-  const sphere = new THREE.SphereGeometry(0.5, 16, 12);
-  const bodies = COLORS.map((c) => pool(sphere, glow(c, 0.35), MAX_SEGMENTS));
+  const sphere = new THREE.SphereGeometry(0.5, 14, 10);
+  const bodies = COLORS.map((c) => pool(sphere, glow(c, 0.42), MAX_SEGMENTS));
+  const heads = COLORS.map((c) => pool(new THREE.SphereGeometry(0.62, 16, 12), glow(c, 0.7), 8));
   const eyes = pool(sphere, new THREE.MeshBasicMaterial({ color: '#ffffff' }), 40);
   const pupils = pool(sphere, new THREE.MeshBasicMaterial({ color: '#05070f' }), 40);
-  const snacks = Array.from({ length: 60 }, () => {
+  const spooky = pool(sphere, new THREE.MeshStandardMaterial({
+    color: '#ffffff', emissive: '#a5b4fc', emissiveIntensity: 0.55, transparent: true, opacity: 0.42,
+  }), MAX_SEGMENTS);
+
+  const snacks = Array.from({ length: 50 }, () => {
     const sprite = new THREE.Sprite();
     scene.add(sprite);
     return sprite;
   });
-  const spooky = pool(sphere, new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#a5b4fc', emissiveIntensity: 0.5, transparent: true, opacity: 0.4 }), MAX_SEGMENTS);
-  const SNACKS = ['🍕', '🍓', '🌮', '🍎', '🥨'];
-  const TREATS = { [DONUT]: ['🍩', '#ffd23f'], [CHILLI]: ['🌶️', '#ff5a36'], [GHOST]: ['👻', '#a5b4fc'] };
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.85, 1.1, 32),
-    new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }),
-  );
-  ring.rotation.x = -Math.PI / 2;
-  scene.add(ring);
+  const beacons = Array.from({ length: 6 }, () => {
+    const group = new THREE.Group();
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.22, 9, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.28, side: THREE.DoubleSide }),
+    );
+    beam.position.y = 4.6;
+    const cap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 12, 10),
+      new THREE.MeshBasicMaterial({ color: '#ffffff' }),
+    );
+    cap.position.y = 9.1;
+    group.add(beam, cap);
+    group.visible = false;
+    scene.add(group);
+    return group;
+  });
 
   const dummy = new THREE.Object3D();
   function place(mesh, x, y, z, scale, spin = 0) {
@@ -86,73 +120,204 @@ export function createRenderer(canvas, labels, myId) {
   }
 
   const party = createParty(scene);
-  const look = new THREE.Vector3(0, 0, 1);
-  const partyEye = new THREE.Vector3(0, 17, 33);
-  const partyLook = new THREE.Vector3(0, 5, 0);
-  let zoom = 0;
-  let nextFirework = 0;
+  const SNACKS = ['🍕', '🍓', '🌮', '🍎', '🥨'];
+  const TREATS = { [DONUT]: ['🍩', '#ffd23f'], [CHILLI]: ['🌶️', '#ff5a36'], [GHOST]: ['👻', '#a5b4fc'] };
+  const BEACON = { [DONUT]: '#ffd23f', [CHILLI]: '#ff5a36', [GHOST]: '#a5b4fc' };
 
+  let mode = 'fp';
+  let tuning = { ...DEFAULT_TUNING };
   let prev = null;
   let cur = null;
-  let curAt = 0;
+  let alpha = 1;
   let shake = 0;
+  let bank = 0;
+  let fov = 62;
+  const camPos = new THREE.Vector3(0, 18, 22);
+  const camLook = new THREE.Vector3(0, 0, 0);
   let sparks = [];
-  const sparkGeometry = new THREE.BoxGeometry(0.3, 0.3, 0.3);
-  const world = (v) => v - half + 0.5;
-
+  const sparkGeometry = new THREE.BoxGeometry(0.18, 0.18, 0.18);
   const sparkMaterials = new Map();
-  function burst(cells, color, height = 0.5) {
+
+  function burst(x, y, color, n = 14, height = 0.6) {
     if (!sparkMaterials.has(color)) sparkMaterials.set(color, new THREE.MeshBasicMaterial({ color }));
     const material = sparkMaterials.get(color);
-    for (const [x, y] of cells.slice(0, 30)) {
-      for (let i = 0; i < 4; i++) {
-        const mesh = new THREE.Mesh(sparkGeometry, material);
-        mesh.position.set(world(x), height, world(y));
-        scene.add(mesh);
-        const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8 + 0.2, Math.random() - 0.5).multiplyScalar(9);
-        sparks.push({ mesh, v, life: 0.7 + Math.random() * 0.4 });
+    for (let i = 0; i < n; i++) {
+      const mesh = new THREE.Mesh(sparkGeometry, material);
+      mesh.position.set(world(x), height, world(y));
+      scene.add(mesh);
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.25, Math.random() - 0.5).multiplyScalar(8);
+      sparks.push({ mesh, v, life: 0.55 + Math.random() * 0.4 });
+    }
+  }
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function lerpAngle(a, b, t) {
+    let d = b - a;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return a + d * t;
+  }
+
+  function interpSnake(s) {
+    const old = prev?.snakes.find((o) => o.id === s.id && o.alive);
+    if (!old) return s;
+    const t = alpha;
+    const segs = s.segs.map((p, i) => {
+      const q = old.segs[i] ?? old.segs[old.segs.length - 1] ?? p;
+      return [lerp(q[0], p[0], t), lerp(q[1], p[1], t)];
+    });
+    return {
+      ...s,
+      x: lerp(old.x, s.x, t),
+      y: lerp(old.y, s.y, t),
+      heading: lerpAngle(old.heading, s.heading, t),
+      segs,
+    };
+  }
+
+  function cloneView(state) {
+    return {
+      ...state,
+      snakes: (state.snakes || []).map((s) => ({
+        ...s,
+        segs: (s.segs || s.b || []).map((p) => [p[0], p[1]]),
+      })),
+      food: (state.food || []).map((f) => (Array.isArray(f) ? [...f] : { ...f })),
+      events: state.events || [],
+    };
+  }
+
+  function update(state, nextAlpha = 1) {
+    alpha = nextAlpha;
+    if (cur && state.tick === cur.tick && state.phase === cur.phase) return;
+    prev = cur;
+    cur = cloneView(state);
+    for (const e of state.events || []) {
+      if (e.type === 'death') {
+        const old = prev?.snakes.find((s) => s.id === e.id) ?? state.snakes.find((s) => s.id === e.id);
+        burst(e.x ?? old?.x ?? SIZE / 2, e.y ?? old?.y ?? SIZE / 2, COLORS[(old?.c ?? 0) % 8], 22, 0.7);
+        if (e.id === myId) shake = 1;
+      }
+      if (e.type === 'eat' || e.type === 'power') {
+        burst(e.x, e.y, e.kind === DONUT ? '#ffd23f' : e.kind === CHILLI ? '#ff5a36' : e.kind === GHOST ? '#a5b4fc' : '#fb7185', 10, 0.8);
       }
     }
   }
 
-  function update(state) {
-    prev = cur;
-    cur = state;
-    curAt = performance.now();
-    for (const e of state.events) {
-      const old = prev?.snakes.find((s) => s.id === e.id);
-      if (old) burst(old.b, COLORS[old.c % 8]);
-      if (e.id === myId) shake = 0.8;
-    }
-  }
+  function setMyId(next) { myId = next; }
+  function setMode(next) { mode = next; }
+  function getMode() { return mode; }
+  function setTuning(next) { tuning = { ...tuning, ...next }; }
+  function pulseShake(amount = 0.35) { shake = Math.max(shake, amount); }
 
   const ctx = labels.getContext('2d');
+  const map = minimap.getContext('2d');
   let width = 0;
+  let height = 0;
   let last = performance.now();
+  const look = new THREE.Vector3();
+  const desired = new THREE.Vector3();
+  const desiredLook = new THREE.Vector3();
+
+  function resize() {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (w === width && h === height) return;
+    width = w;
+    height = h;
+    renderer.setSize(width, height, false);
+    labels.width = width * devicePixelRatio;
+    labels.height = height * devicePixelRatio;
+    camera.aspect = width / Math.max(1, height);
+    camera.updateProjectionMatrix();
+  }
+
+  const boardCorners = [
+    [-half, 0, -half], [half, 0, -half], [-half, 0, half], [half, 0, half],
+    [-half, 2.6, -half], [half, 2.6, -half], [-half, 2.6, half], [half, 2.6, half],
+  ];
+  function boardFov() {
+    return camera.aspect < 1 ? 68 : 42;
+  }
+  function fitBoardPose() {
+    const probe = camera.clone();
+    probe.fov = boardFov();
+    probe.aspect = camera.aspect;
+    for (let dist = 28; dist < 90; dist += 0.6) {
+      probe.position.set(0, dist * 0.82, dist * 0.78);
+      probe.lookAt(0, 0, 0);
+      probe.updateMatrixWorld();
+      probe.updateProjectionMatrix();
+      const fits = boardCorners.every(([x, y, z]) => {
+        const p = new THREE.Vector3(x, y, z).project(probe);
+        return Math.abs(p.x) < 0.92 && Math.abs(p.y) < 0.9 && p.z < 1;
+      });
+      if (fits) return probe.position.clone();
+    }
+    return new THREE.Vector3(0, 48, 46);
+  }
+
+  function clampInside(v, inset = 0.85) {
+    const limit = half - inset;
+    v.x = Math.max(-limit, Math.min(limit, v.x));
+    v.z = Math.max(-limit, Math.min(limit, v.z));
+    return v;
+  }
+
+  function drawMinimap(snakes, food, me) {
+    const w = minimap.width;
+    const h = minimap.height;
+    map.clearRect(0, 0, w, h);
+    map.save();
+    map.translate(w / 2, h / 2);
+    const heading = me?.heading ?? 0;
+    map.rotate(-heading - Math.PI / 2);
+    const scale = (w * 0.42) / half;
+    map.strokeStyle = '#4ade80';
+    map.lineWidth = 3;
+    map.strokeRect(-half * scale, -half * scale, SIZE * scale, SIZE * scale);
+    map.fillStyle = '#0b1220cc';
+    map.fillRect(-half * scale, -half * scale, SIZE * scale, SIZE * scale);
+    for (const f of food) {
+      map.fillStyle = f.kind === DONUT ? '#ffd23f' : f.kind === CHILLI ? '#ff5a36' : f.kind === GHOST ? '#a5b4fc' : '#fb7185';
+      map.beginPath();
+      map.arc(world(f.x) * scale, world(f.y) * scale, f.kind ? 3.4 : 2.2, 0, Math.PI * 2);
+      map.fill();
+    }
+    for (const s of snakes) {
+      if (!s.alive) continue;
+      map.strokeStyle = COLORS[s.c % 8];
+      map.lineWidth = s.id === myId ? 3 : 2;
+      map.beginPath();
+      s.segs.forEach(([x, y], i) => {
+        const px = world(x) * scale;
+        const py = world(y) * scale;
+        if (i === 0) map.moveTo(px, py);
+        else map.lineTo(px, py);
+      });
+      map.stroke();
+    }
+    map.restore();
+    map.fillStyle = '#ffffff';
+    map.beginPath();
+    map.moveTo(w / 2, 10);
+    map.lineTo(w / 2 - 6, 22);
+    map.lineTo(w / 2 + 6, 22);
+    map.closePath();
+    map.fill();
+  }
 
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (canvas.clientWidth !== width) {
-      width = canvas.clientWidth;
-      renderer.setSize(width, width, false);
-      labels.width = labels.height = width * devicePixelRatio;
-    }
+    resize();
     ctx.clearRect(0, 0, labels.width, labels.height);
 
-    shake = Math.max(0, shake - dt * 2);
-    const winner = cur?.phase === 'over' ? cur.winner : null;
-    zoom += ((winner ? 1 : 0) - zoom) * Math.min(1, dt * 4);
-    camera.position.lerpVectors(home, partyEye, zoom);
-    camera.lookAt(look.set(0, 0, 1).lerp(partyLook, zoom));
-    camera.updateMatrixWorld();
-    camera.position.x += (Math.random() - 0.5) * shake;
-    camera.position.z += (Math.random() - 0.5) * shake;
-
+    shake = Math.max(0, shake - dt * 2.2);
     sparks = sparks.filter((p) => {
       p.life -= dt;
-      p.v.y -= 20 * dt;
+      p.v.y -= 18 * dt;
       p.mesh.position.addScaledVector(p.v, dt);
       p.mesh.scale.setScalar(Math.max(0, p.life));
       if (p.life > 0) return true;
@@ -160,82 +325,119 @@ export function createRenderer(canvas, labels, myId) {
       return false;
     });
 
-    for (const mesh of [...bodies, eyes, pupils, spooky]) mesh.count = 0;
-    ring.visible = false;
+    for (const mesh of [...bodies, ...heads, eyes, pupils, spooky]) mesh.count = 0;
     for (const sprite of snacks) sprite.visible = false;
+    for (const b of beacons) b.visible = false;
+
+    const winner = cur?.phase === 'over' ? cur.winner : null;
+    const meLive = cur?.snakes.find((s) => s.id === myId);
+    const drawn = cur ? cur.snakes.filter((s) => s.alive).map(interpSnake) : [];
+    const me = drawn.find((s) => s.id === myId) ?? (meLive?.alive ? interpSnake(meLive) : null);
+    const useFp = mode === 'fp' && me && cur?.phase !== 'over';
 
     if (winner) {
       party.frame(dt, place, bodies[winner.c % 8], eyes, pupils, (cur.round ?? 0) % 3);
-      if (now > nextFirework) {
-        nextFirework = now + 350;
-        const cell = [4 + Math.random() * 22, 3 + Math.random() * 14];
-        burst([cell, cell, cell], COLORS[Math.floor(Math.random() * 8)], 7 + Math.random() * 6);
-      }
-    } else if (cur) {
+      desired.copy(fitBoardPose());
+      desired.y += 2;
+      desiredLook.set(0, 4, 0);
+      camera.fov += (boardFov() - camera.fov) * Math.min(1, dt * 3);
+    } else {
       party.hide();
-      cur.food.slice(0, snacks.length).forEach(([x, y, kind], i) => {
-        const sprite = snacks[i];
-        const [char, halo] = TREATS[kind] ?? [SNACKS[(x * 7 + y) % SNACKS.length]];
-        sprite.material = emoji(char, halo);
-        sprite.position.set(world(x), 0.8 + 0.15 * Math.sin(now / 250 + x), world(y));
-        sprite.scale.setScalar(kind ? 2.6 + 0.25 * Math.sin(now / 150) : 1.35);
-        sprite.visible = true;
-      });
-
-      // Interpolate between the last two ticks so movement looks smooth.
-      const t = Math.min(1, (now - curAt) / TICK_MS);
-      const lerp = (a, b) => (Math.abs(a - b) > 2.5 ? b : a + (b - a) * t); // don't sweep across on wrap
-
-      for (const s of cur.snakes) {
-        if (!s.alive) continue;
-        const old = prev?.snakes.find((o) => o.id === s.id && o.alive);
-        const pts = s.b.map(([x, y], i) => {
-          const from = old?.b[i] ?? old?.b[old.b.length - 1] ?? [x, y];
-          return [world(lerp(from[0], x)), world(lerp(from[1], y))];
+      if (cur) {
+        let beacon = 0;
+        cur.food.slice(0, snacks.length).forEach((f, i) => {
+          const sprite = snacks[i];
+          const [char, halo] = TREATS[f.kind] ?? [SNACKS[Math.abs(Math.floor(f.x * 7 + f.y)) % SNACKS.length]];
+          sprite.material = emoji(char, halo);
+          sprite.position.set(world(f.x), 0.85 + 0.12 * Math.sin(now / 250 + f.x), world(f.y));
+          sprite.scale.setScalar(f.kind ? 1.7 + 0.15 * Math.sin(now / 150) : 1.05);
+          sprite.visible = true;
+          if (f.kind && beacon < beacons.length) {
+            const g = beacons[beacon++];
+            g.visible = true;
+            g.position.set(world(f.x), 0, world(f.y));
+            const color = BEACON[f.kind];
+            g.children[0].material.color.set(color);
+            g.children[1].material.color.set(color);
+          }
         });
-        // A ghost flickers back to solid just before the effect wears off.
-        const faded = s.ghost > 0 && (s.ghost > 12 || Math.floor(now / 120) % 2);
-        const mesh = faded ? spooky : bodies[s.c % 8];
-        pts.forEach(([x, z], i) => {
-          const taper = i === 0 ? 1.25 : Math.max(0.7, 1.05 - i * 0.012);
-          place(mesh, x, 0.5, z, taper);
-          // A half-way bead makes the body read as one continuous snake.
-          const n = pts[i + 1];
-          if (n && Math.abs(n[0] - x) <= 1.5 && Math.abs(n[1] - z) <= 1.5) place(mesh, (x + n[0]) / 2, 0.5, (z + n[1]) / 2, taper * 0.95);
-        });
-        const [hx, hz] = pts[0];
-        const [dx, dz] = DIRS[s.d];
-        for (const side of [-1, 1]) {
-          const ex = hx + dx * 0.3 - dz * 0.27 * side;
-          const ez = hz + dz * 0.3 + dx * 0.27 * side;
-          place(eyes, ex, 0.95, ez, 0.36);
-          place(pupils, ex + dx * 0.1, 1.07, ez + dz * 0.1, 0.18);
+
+        for (const s of drawn) {
+          const faded = s.ghost > 0 && (s.ghost > 40 || Math.floor(now / 120) % 2);
+          const mesh = faded ? spooky : bodies[s.c % 8];
+          s.segs.forEach(([x, y], i) => {
+            if (i === 0) return;
+            if (useFp && s.id === myId && i < 3) return;
+            const taper = Math.max(0.5, 0.82 - i * 0.008);
+            place(mesh, world(x), 0.4, world(y), taper);
+          });
+          const hx = world(s.x);
+          const hz = world(s.y);
+          place(heads[s.c % 8], hx, 0.5, hz, 0.92, -s.heading);
+          const fx = Math.cos(s.heading);
+          const fz = Math.sin(s.heading);
+          for (const side of [-1, 1]) {
+            const ex = hx + fx * 0.28 - fz * 0.26 * side;
+            const ez = hz + fz * 0.28 + fx * 0.26 * side;
+            place(eyes, ex, 0.98, ez, 0.32);
+            place(pupils, ex + fx * 0.1, 1.08, ez + fz * 0.1, 0.16);
+          }
+          const mine = s.id === myId;
+          const p = new THREE.Vector3(hx, 1.9, hz).project(camera);
+          if (p.z < 1) {
+            ctx.font = `700 ${(mine ? 13 : 11) * devicePixelRatio}px system-ui`;
+            ctx.textAlign = 'center';
+            ctx.fillStyle = mine ? '#ffffff' : '#cbd5e1';
+            const lx = ((p.x + 1) / 2) * labels.width;
+            const ly = ((1 - p.y) / 2) * labels.height;
+            const effects = `${s.fast > 0 ? ' 🌶️' : ''}${s.ghost > 0 ? ' 👻' : ''}`;
+            ctx.fillText(`${mine ? 'YOU' : s.name}${effects}`, lx, ly);
+            if (cur.crown === s.id) {
+              ctx.font = `${17 * devicePixelRatio}px system-ui`;
+              ctx.fillText('👑', lx, ly - 14 * devicePixelRatio);
+            }
+          }
         }
-        const mine = s.id === myId;
-        if (mine) {
-          ring.visible = true;
-          ring.position.set(hx, 0.05, hz);
-          ring.scale.setScalar(1 + 0.15 * Math.sin(now / 150));
-        }
-        const p = new THREE.Vector3(hx, 1.8, hz).project(camera);
-        ctx.font = `700 ${(mine ? 13 : 11) * devicePixelRatio}px system-ui`;
-        ctx.textAlign = 'center';
-        ctx.fillStyle = mine ? '#ffffff' : '#cbd5e1';
-        const lx = ((p.x + 1) / 2) * labels.width;
-        const ly = ((1 - p.y) / 2) * labels.height;
-        const effects = `${s.fast > 0 ? ' 🌶️' : ''}${s.ghost > 0 ? ' 👻' : ''}`;
-        ctx.fillText(`${mine ? 'YOU' : s.name}${effects}`, lx, ly);
-        if (cur.crown === s.id) {
-          ctx.font = `${17 * devicePixelRatio}px system-ui`;
-          ctx.fillText('👑', lx, ly - 14 * devicePixelRatio);
-        }
+      }
+
+      if (useFp) {
+        const fx = Math.cos(me.heading);
+        const fz = Math.sin(me.heading);
+        const dist = tuning.camDistance;
+        const heightCam = tuning.camHeight;
+        desired.set(world(me.x) - fx * dist, heightCam, world(me.y) - fz * dist);
+        clampInside(desired);
+        desiredLook.set(world(me.x) + fx * 6.4, 0.42, world(me.y) + fz * 6.4);
+        const targetBank = -(me.steer || 0) * tuning.camBank;
+        bank += (targetBank - bank) * Math.min(1, dt * 6);
+        const targetFov = me.fast > 0 ? 74 : 62;
+        fov += (targetFov - fov) * Math.min(1, dt * 4);
+      } else {
+        desired.copy(fitBoardPose());
+        desiredLook.set(0, 0, 0);
+        bank += (0 - bank) * Math.min(1, dt * 5);
+        fov += (boardFov() - fov) * Math.min(1, dt * 3);
       }
     }
 
-    for (const mesh of [...bodies, eyes, pupils, spooky]) mesh.instanceMatrix.needsUpdate = true;
+    camPos.lerp(desired, Math.min(1, dt * (useFp ? 8 : 3.2)));
+    if (useFp) clampInside(camPos);
+    camLook.lerp(desiredLook, Math.min(1, dt * (useFp ? 9 : 3.2)));
+    camera.position.copy(camPos);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(camLook);
+    camera.rotateZ(bank);
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+    camera.position.x += (Math.random() - 0.5) * shake * 0.35;
+    camera.position.y += (Math.random() - 0.5) * shake * 0.2;
+
+    if (cur) drawMinimap(drawn, cur.food, me);
+
+    for (const mesh of [...bodies, ...heads, eyes, pupils, spooky]) mesh.instanceMatrix.needsUpdate = true;
     renderer.render(scene, camera);
   }
   requestAnimationFrame(frame);
 
-  return { update };
+  return { update, setMode, getMode, setTuning, pulseShake, setMyId };
 }

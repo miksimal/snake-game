@@ -1,36 +1,36 @@
-// Steering by swipe, including keeping a finger down and dragging from turn to turn.
-const FIRST = 12; // pixels for the first turn of a touch
-const NEXT = 18; // a little more after that, so a wobble is not a turn
+// Analog steering for phones: drag left/right, or hold either side of the screen.
+export function createSteerPad(onSteer) {
+  let pointer = null;
+  let originX = 0;
+  let mode = null;
 
-export function createSwipe(onTurn) {
-  let anchor = null;
-  let heading = null;
+  function apply(x, width) {
+    if (mode === 'hold') {
+      onSteer(x < width / 2 ? -1 : 1);
+      return;
+    }
+    const dx = x - originX;
+    onSteer(Math.max(-1, Math.min(1, dx / 70)));
+  }
+
   return {
-    start(x, y) {
-      anchor = [x, y];
-      heading = null;
+    start(x, y, width) {
+      pointer = true;
+      originX = x;
+      mode = Math.abs(x - width / 2) > width * 0.28 ? 'hold' : 'drag';
+      apply(x, width);
     },
-    move(x, y) {
-      if (!anchor) return;
-      const dx = x - anchor[0];
-      const dy = y - anchor[1];
-      const ax = Math.abs(dx);
-      const ay = Math.abs(dy);
-      if (!ax && !ay) return;
-      const dir = ax > ay ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
-      // Still going the same way: drag the anchor along so the next turn is measured from here.
-      if (dir === heading) {
-        anchor = [x, y];
-        return;
-      }
-      // Wait for a clear direction rather than guessing from a diagonal.
-      if (Math.max(ax, ay) < (heading === null ? FIRST : NEXT) || Math.max(ax, ay) < 1.2 * Math.min(ax, ay)) return;
-      heading = dir;
-      anchor = [x, y];
-      onTurn(dir);
+    move(x, width) {
+      if (!pointer) return;
+      if (mode === 'drag') {
+        if (Math.abs(x - originX) <= 10) onSteer(0);
+        else apply(x, width);
+      } else if (mode === 'hold') apply(x, width);
     },
     end() {
-      anchor = null;
+      pointer = null;
+      mode = null;
+      onSteer(0);
     },
   };
 }
