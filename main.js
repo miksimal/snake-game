@@ -101,11 +101,15 @@ function setCamera(mode) {
   $('#camera').textContent = mode === 'fp' ? 'View: Chase' : 'View: Board';
 }
 
-function applyTuneFromForm() {
-  const data = new FormData($('#tune'));
+function applyTuneFromForm(event) {
   const next = { ...state.tuning };
-  for (const key of Object.keys(DEFAULT_TUNING)) {
-    if (data.get(key) != null) next[key] = Number(data.get(key));
+  const key = event?.target?.name;
+  if (key && key in DEFAULT_TUNING) next[key] = Number(event.target.value);
+  else {
+    const data = new FormData($('#tune'));
+    for (const name of Object.keys(DEFAULT_TUNING)) {
+      if (data.get(name) != null) next[name] = Number(data.get(name));
+    }
   }
   state.tuning = next;
   view.setTuning(next);
