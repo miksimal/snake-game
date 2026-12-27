@@ -1,0 +1,16 @@
+# Keep Worker, tests, docs, and tooling out of the public asset upload.
+worker
+worker/**
+supabase
+supabase/**
+test.mjs
+README.md
+.git
+.git/**
+.gitignore
+node_modules
+node_modules/**
+.wrangler
+.wrangler/**
+.assetsignore
+.DS_Store
