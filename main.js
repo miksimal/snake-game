@@ -219,10 +219,10 @@ function tickSim() {
 function sendSteer() {
   const value = currentSteer();
   if (value !== 0) $('#hint').hidden = true;
-  if (!multiplayer) return;
+  if (!multiplayer || !net) return;
   if (value === lastSentSteer) return;
   lastSentSteer = value;
-  net?.steer(value);
+  net.steer(value);
 }
 
 function frame(now) {
@@ -247,6 +247,7 @@ function frame(now) {
 function roomLink(code = room) {
   const next = new URL(location.href);
   next.searchParams.set('room', code);
+  next.searchParams.delete('solo');
   if (params.get('server')) next.searchParams.set('server', params.get('server'));
   return next.toString();
 }
@@ -345,6 +346,7 @@ async function startPlay() {
   const fallback = setTimeout(() => {
     if (!welcomed) startSolo();
   }, 4000);
+  lastSentSteer = null;
   net = connectRoom({
     url: backend,
     room,
