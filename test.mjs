@@ -392,4 +392,87 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   assert.equal(again.id, pilot.id, 'a welcome token reattaches the same seat');
 }
 
+{
+  const { isAllowedOrigin } = await import('./worker/src/index.js');
+  const worker = (await import('./worker/src/index.js')).default;
+
+  const production = 'https://snake-game-two-taupe-81.vercel.app';
+  const preview = 'https://snake-game-git-foo-miksimals-projects.vercel.app';
+  const localHost = 'http://localhost:3000';
+  const localIp = 'http://127.0.0.1:8787';
+  const allowed = [production, preview, localHost, localIp, 'http://localhost', 'http://127.0.0.1'];
+  const rejected = [
+    'https://evil-miksimals-projects.vercel.app',
+    'https://snake-game-evil.vercel.app',
+    'https://snake-game-two-taupe-81.vercel.app.evil.com',
+    'https://evil.com',
+    'https://localhost:3000',
+    'http://example.com',
+    '',
+    null,
+  ];
+
+  for (const origin of allowed) assert.equal(isAllowedOrigin(origin), true, `${origin} is allowed`);
+  for (const origin of rejected) assert.equal(isAllowedOrigin(origin), false, `${origin} is rejected`);
+
+  let arenaHits = 0;
+  const env = {
+    ARENA: {
+      idFromName(name) {
+        arenaHits++;
+        return name;
+      },
+      get() {
+        arenaHits++;
+        return { fetch: () => new Response('upgraded', { status: 200 }) };
+      },
+    },
+  };
+
+  const req = (path, { method = 'GET', origin } = {}) => {
+    const headers = origin ? { Origin: origin } : {};
+    return new Request(`https://snake-arena.example${path}`, { method, headers });
+  };
+
+  const assertCors = (res, origin) => {
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), origin);
+    assert.equal(res.headers.get('Vary'), 'Origin');
+  };
+
+  const assertForbidden = (res) => {
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), null);
+  };
+
+  for (const origin of [production, preview, localHost, localIp]) {
+    const health = await worker.fetch(req('/health', { origin }), env);
+    assert.equal(health.status, 200);
+    assertCors(health, origin);
+
+    const preflight = await worker.fetch(req('/health', { method: 'OPTIONS', origin }), env);
+    assert.equal(preflight.status, 200);
+    assertCors(preflight, origin);
+  }
+
+  for (const origin of rejected.filter(Boolean)) {
+    assertForbidden(await worker.fetch(req('/health', { origin }), env));
+    assertForbidden(await worker.fetch(req('/health', { method: 'OPTIONS', origin }), env));
+    assertForbidden(await worker.fetch(req('/ws/main', { origin }), env));
+  }
+  assert.equal(arenaHits, 0, 'disallowed WebSocket origins never reach the Durable Object');
+
+  const probe = await worker.fetch(req('/health'), env);
+  assert.equal(probe.status, 200);
+  assert.equal(probe.headers.get('Access-Control-Allow-Origin'), null);
+  assert.deepEqual(await probe.json(), { ok: true, service: 'snake-arena' });
+
+  assertForbidden(await worker.fetch(req('/ws/main'), env));
+  assert.equal(arenaHits, 0, 'missing WebSocket Origin never reaches the Durable Object');
+
+  const upgraded = await worker.fetch(req('/ws/main', { origin: localHost }), env);
+  assert.equal(upgraded.status, 200);
+  assert.equal(await upgraded.text(), 'upgraded');
+  assert(arenaHits > 0, 'allowed WebSocket Origin is forwarded to the Durable Object');
+}
+
 console.log('ok');

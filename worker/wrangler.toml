@@ -9,3 +9,9 @@ class_name = "ArenaRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ArenaRoom"]
+
+[previews]
+
+[[previews.durable_objects.bindings]]
+name = "ARENA"
+class_name = "ArenaRoom"
