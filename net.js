@@ -33,6 +33,13 @@ export function roomSlug(value) {
   return slug || 'main';
 }
 
+export function roomLink(code, href = globalThis.location?.href || 'http://localhost/') {
+  const next = new URL(href);
+  next.searchParams.set('room', roomSlug(code || next.searchParams.get('room') || 'main'));
+  next.searchParams.delete('solo');
+  return next.toString();
+}
+
 export function serverUrl(configUrl, search = '') {
   const params = new URLSearchParams(search);
   if (params.get('solo') === '1') return '';

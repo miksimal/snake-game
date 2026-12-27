@@ -6,7 +6,7 @@ import { createSteerPad } from './swipe.js';
 import { createAudio } from './audio.js';
 import { crashLine, treatLine, SHOWS } from './words.js';
 import { MULTIPLAYER_URL } from './config.js';
-import { connectRoom, playerSession, roomSlug, serverUrl, workerReachable } from './net.js';
+import { connectRoom, playerSession, roomLink, roomSlug, serverUrl, workerReachable } from './net.js';
 
 const ANIMALS = ['Cobra', 'Mamba', 'Viper', 'Python', 'Adder', 'Boa', 'Krait', 'Racer'];
 const params = new URLSearchParams(location.search);
@@ -244,14 +244,6 @@ function frame(now) {
   view.update(state, acc / TICK_MS);
 }
 
-function roomLink(code = room) {
-  const next = new URL(location.href);
-  next.searchParams.set('room', code);
-  next.searchParams.delete('solo');
-  if (params.get('server')) next.searchParams.set('server', params.get('server'));
-  return next.toString();
-}
-
 const input = $('#name');
 input.value = name;
 input.addEventListener('change', () => {
@@ -270,17 +262,6 @@ $('#mute').addEventListener('click', () => {
 $('#tune-toggle').addEventListener('click', () => {
   $('#tune').hidden = !$('#tune').hidden;
 });
-$('#invite').addEventListener('click', async () => {
-  const link = roomLink();
-  try {
-    if (navigator.share) await navigator.share({ title: 'Snake Arena', url: link });
-    else {
-      await navigator.clipboard.writeText(link);
-      $('#invite').textContent = 'Copied';
-      setTimeout(() => { $('#invite').textContent = 'Invite'; }, 1200);
-    }
-  } catch {}
-});
 $('#new-room').addEventListener('click', () => {
   const code = Math.random().toString(36).slice(2, 8);
   location.href = roomLink(code);
@@ -291,7 +272,7 @@ view.setTuning(state.tuning);
 $('#mute').textContent = audio.muted ? 'Muted' : 'Sound on';
 
 addEventListener('keydown', (e) => {
-  if (e.target === input || e.target.closest?.('#tune, input, textarea, select')) return;
+  if ($('#share')?.open || e.target === input || e.target.closest?.('#tune, input, textarea, select, dialog')) return;
   audio.unlock();
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { keys.left = true; e.preventDefault(); }
   if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { keys.right = true; e.preventDefault(); }

@@ -296,6 +296,11 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   assert.equal(MULTIPLAYER_URL, 'wss://snake-arena.miksimal.workers.dev');
   assert.equal(roomSlug('Friday Night!'), 'fridaynight');
   assert.equal(roomSlug('-friday'), 'friday');
+  const { roomLink } = await import('./net.js');
+  const invite = new URL(roomLink('friday', 'https://snake.example/?solo=1&room=main&server=wss://arena.example'));
+  assert.equal(invite.searchParams.get('room'), 'friday');
+  assert.equal(invite.searchParams.get('solo'), null, 'invite links drop solo and keep the room code');
+  assert.equal(invite.searchParams.get('server'), 'wss://arena.example');
   assert.equal(sanitizeRoom('-friday'), 'friday');
   assert.equal(sanitizeRoom('Main Room'), 'mainroom');
 

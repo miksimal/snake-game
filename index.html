@@ -48,6 +48,14 @@
       <p id="who"><label>Name <input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done"></label></p>
     </div>
   </section>
+  <dialog id="share">
+    <h2>Scan to join</h2>
+    <canvas id="qr" aria-label="QR code for this arena"></canvas>
+    <p id="link"></p>
+    <button id="send" type="button">Share link</button>
+    <button id="close" type="button">Back to the game</button>
+  </dialog>
   <script type="module" src="main.js"></script>
+  <script type="module" src="share.js"></script>
 </body>
 </html>
