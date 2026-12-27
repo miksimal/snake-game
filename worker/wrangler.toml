@@ -9,3 +9,5 @@ class_name = "ArenaRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ArenaRoom"]
+
+[previews]
