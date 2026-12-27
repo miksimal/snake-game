@@ -286,11 +286,14 @@ addEventListener('keyup', (e) => {
 const pad = createSteerPad((v) => { padSteer = v; if (v) $('#hint').hidden = true; });
 const board = $('main');
 addEventListener('pointerdown', (e) => {
-  if (e.target.closest('button, input, form, label')) return;
+  if ($('#share')?.open || e.target.closest('button, input, form, label, dialog')) return;
   audio.unlock();
   if (e.isPrimary) pad.start(e.clientX, e.clientY, innerWidth);
 });
-addEventListener('pointermove', (e) => { if (e.isPrimary) pad.move(e.clientX, innerWidth); });
+addEventListener('pointermove', (e) => {
+  if ($('#share')?.open) return;
+  if (e.isPrimary) pad.move(e.clientX, innerWidth);
+});
 addEventListener('pointerup', (e) => { if (e.isPrimary) pad.end(); });
 addEventListener('pointercancel', (e) => { if (e.isPrimary) pad.end(); });
 addEventListener('contextmenu', (e) => { if (e.target !== input) e.preventDefault(); });
