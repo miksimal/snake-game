@@ -78,11 +78,11 @@ function isolate(state) {
   steer(state, 'a', -1);
   const h0 = me.heading;
   for (let i = 0; i < 20; i++) tick();
-  assert(me.heading > h0 + 0.4, 'left steer increases heading');
+  assert(me.heading < h0 - 0.4, 'left steer decreases heading');
   steer(state, 'a', 1);
   const h1 = me.heading;
   for (let i = 0; i < 20; i++) tick();
-  assert(me.heading < h1 - 0.4, 'right steer decreases heading');
+  assert(me.heading > h1 + 0.4, 'right steer increases heading');
 }
 
 {

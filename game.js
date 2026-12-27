@@ -298,8 +298,8 @@ function botSteer(state, snake, rand) {
       best = off;
     }
   }
-  // Positive offset wants a higher heading, which is a left turn (negative steer).
-  snake.steer = clamp(-best / 0.55, -1, 1);
+  // Positive offset wants a higher heading, which is a right turn.
+  snake.steer = clamp(best / 0.55, -1, 1);
 }
 
 function refill(state, rand) {
@@ -415,8 +415,8 @@ export function step(state, rand = Math.random) {
     if (s.ghost > 0) s.ghost--;
     if (s.bot || !state.manual[s.id]) botSteer(state, s, rand);
     const turnRate = currentTurn(s, tuning);
-    // Left steer is negative; heading grows counterclockwise, so left increases heading.
-    s.heading = wrapAngle(s.heading - s.steer * turnRate * DT);
+    // Left steer is negative. In chase view, decreasing heading turns left.
+    s.heading = wrapAngle(s.heading + s.steer * turnRate * DT);
     s.speed = currentSpeed(s, tuning);
     s.x += Math.cos(s.heading) * s.speed * DT;
     s.y += Math.sin(s.heading) * s.speed * DT;

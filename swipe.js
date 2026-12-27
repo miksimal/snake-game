@@ -22,8 +22,10 @@ export function createSteerPad(onSteer) {
     },
     move(x, width) {
       if (!pointer) return;
-      if (mode === 'drag' && Math.abs(x - originX) > 10) apply(x, width);
-      else if (mode === 'hold') apply(x, width);
+      if (mode === 'drag') {
+        if (Math.abs(x - originX) <= 10) onSteer(0);
+        else apply(x, width);
+      } else if (mode === 'hold') apply(x, width);
     },
     end() {
       pointer = null;

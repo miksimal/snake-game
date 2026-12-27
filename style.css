@@ -27,11 +27,12 @@ main { position: relative; height: min(72vh, 720px); min-height: 360px; }
 }
 #speedlines[hidden] { display: none; }
 #hint {
-  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); white-space: nowrap;
+  position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); white-space: nowrap;
   background: #4ade80; color: #052e16; font-weight: 700; font-size: 13px; padding: 7px 12px; border-radius: 99px;
+  pointer-events: none; z-index: 1;
 }
 #hint[hidden] { display: none; }
-#hud { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+#hud { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; flex-wrap: wrap; z-index: 2; }
 #hud button, #tune-toggle { font-size: 12px; padding: 6px 10px; }
 #panels { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; margin-bottom: 4px; }

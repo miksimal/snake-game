@@ -218,6 +218,38 @@ export function createRenderer(canvas, labels, minimap, myId) {
     camera.updateProjectionMatrix();
   }
 
+  const boardCorners = [
+    [-half, 0, -half], [half, 0, -half], [-half, 0, half], [half, 0, half],
+    [-half, 2.6, -half], [half, 2.6, -half], [-half, 2.6, half], [half, 2.6, half],
+  ];
+  function boardFov() {
+    return camera.aspect < 1 ? 68 : 42;
+  }
+  function fitBoardPose() {
+    const probe = camera.clone();
+    probe.fov = boardFov();
+    probe.aspect = camera.aspect;
+    for (let dist = 28; dist < 90; dist += 0.6) {
+      probe.position.set(0, dist * 0.82, dist * 0.78);
+      probe.lookAt(0, 0, 0);
+      probe.updateMatrixWorld();
+      probe.updateProjectionMatrix();
+      const fits = boardCorners.every(([x, y, z]) => {
+        const p = new THREE.Vector3(x, y, z).project(probe);
+        return Math.abs(p.x) < 0.92 && Math.abs(p.y) < 0.9 && p.z < 1;
+      });
+      if (fits) return probe.position.clone();
+    }
+    return new THREE.Vector3(0, 48, 46);
+  }
+
+  function clampInside(v, inset = 0.85) {
+    const limit = half - inset;
+    v.x = Math.max(-limit, Math.min(limit, v.x));
+    v.z = Math.max(-limit, Math.min(limit, v.z));
+    return v;
+  }
+
   function drawMinimap(snakes, food, me) {
     const w = minimap.width;
     const h = minimap.height;
@@ -291,9 +323,10 @@ export function createRenderer(canvas, labels, minimap, myId) {
 
     if (winner) {
       party.frame(dt, place, bodies[winner.c % 8], eyes, pupils, (cur.round ?? 0) % 3);
-      desired.set(0, 16, 28);
+      desired.copy(fitBoardPose());
+      desired.y += 2;
       desiredLook.set(0, 4, 0);
-      camera.fov += (40 - camera.fov) * Math.min(1, dt * 3);
+      camera.fov += (boardFov() - camera.fov) * Math.min(1, dt * 3);
     } else {
       party.hide();
       if (cur) {
@@ -359,20 +392,22 @@ export function createRenderer(canvas, labels, minimap, myId) {
         const dist = tuning.camDistance;
         const heightCam = tuning.camHeight;
         desired.set(world(me.x) - fx * dist, heightCam, world(me.y) - fz * dist);
+        clampInside(desired);
         desiredLook.set(world(me.x) + fx * 6.4, 0.42, world(me.y) + fz * 6.4);
         const targetBank = -(me.steer || 0) * tuning.camBank;
         bank += (targetBank - bank) * Math.min(1, dt * 6);
         const targetFov = me.fast > 0 ? 74 : 62;
         fov += (targetFov - fov) * Math.min(1, dt * 4);
       } else {
-        desired.set(0, 26, 24);
+        desired.copy(fitBoardPose());
         desiredLook.set(0, 0, 0);
         bank += (0 - bank) * Math.min(1, dt * 5);
-        fov += (42 - fov) * Math.min(1, dt * 3);
+        fov += (boardFov() - fov) * Math.min(1, dt * 3);
       }
     }
 
     camPos.lerp(desired, Math.min(1, dt * (useFp ? 8 : 3.2)));
+    if (useFp) clampInside(camPos);
     camLook.lerp(desiredLook, Math.min(1, dt * (useFp ? 9 : 3.2)));
     camera.position.copy(camPos);
     camera.up.set(0, 1, 0);

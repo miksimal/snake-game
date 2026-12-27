@@ -174,8 +174,8 @@ input.addEventListener('change', () => {
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
 
 $('#camera').addEventListener('click', () => setCamera(camMode === 'fp' ? 'board' : 'fp'));
-$('#mute').addEventListener('click', async () => {
-  await audio.unlock();
+$('#mute').addEventListener('click', () => {
+  audio.unlock();
   $('#mute').textContent = audio.toggle() ? 'Muted' : 'Sound on';
 });
 $('#tune-toggle').addEventListener('click', () => {
@@ -186,9 +186,9 @@ fillTuneForm();
 view.setTuning(state.tuning);
 $('#mute').textContent = audio.muted ? 'Muted' : 'Sound on';
 
-addEventListener('keydown', async (e) => {
+addEventListener('keydown', (e) => {
   if (e.target === input) return;
-  await audio.unlock();
+  audio.unlock();
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { keys.left = true; e.preventDefault(); }
   if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { keys.right = true; e.preventDefault(); }
   if (e.key === 'v' || e.key === 'V') setCamera(camMode === 'fp' ? 'board' : 'fp');
@@ -200,9 +200,9 @@ addEventListener('keyup', (e) => {
 
 const pad = createSteerPad((v) => { padSteer = v; if (v) $('#hint').hidden = true; });
 const board = $('main');
-addEventListener('pointerdown', async (e) => {
+addEventListener('pointerdown', (e) => {
   if (e.target.closest('button, input, form, label')) return;
-  await audio.unlock();
+  audio.unlock();
   if (e.isPrimary) pad.start(e.clientX, e.clientY, innerWidth);
 });
 addEventListener('pointermove', (e) => { if (e.isPrimary) pad.move(e.clientX, innerWidth); });
