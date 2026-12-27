@@ -292,12 +292,16 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   assert.equal(serverUrl('wss://arena.example', ''), 'wss://arena.example');
   assert.equal(serverUrl('', '?server=wss://override.example'), 'wss://override.example');
   assert.equal(roomSlug('Friday Night!'), 'fridaynight');
+  assert.equal(roomSlug('-friday'), 'friday');
+  assert.equal(sanitizeRoom('-friday'), 'friday');
   assert.equal(sanitizeRoom('Main Room'), 'mainroom');
 
   const room = createRoom();
   const t0 = 1_000_000;
-  joinRoom(room, { id: 'a', name: 'A' }, t0);
+  const host = joinRoom(room, { name: 'A' }, t0);
   assert.equal(shouldRun(room, t0), true, 'a joined human starts the room');
+  const impostor = joinRoom(room, { id: host.id, name: 'Mallory' }, t0);
+  assert.notEqual(impostor.id, host.id, 'a stolen id without the token cannot take the seat');
 
   let snaps = 0;
   let events = 0;
@@ -307,7 +311,7 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
     if (snap) {
       snaps++;
       events += snap.events.length;
-      assert.equal(snap.snakes.filter((s) => !s.bot).length, 1, 'one human is seated');
+      assert.equal(snap.snakes.filter((s) => !s.bot).length, 2, 'host and rejected impostor are both seated');
       assert(snap.snakes.length >= 4, 'bots fill the remaining seats');
     }
   }
@@ -315,16 +319,16 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   assert.equal((COUNTDOWN_TICKS + 12) % SNAPSHOT_EVERY === 0 ? snaps : snaps, snaps);
 
   const playing = createRoom();
-  joinRoom(playing, { id: 'a', name: 'A' }, t0);
+  const pilot = joinRoom(playing, { name: 'A' }, t0);
   for (let i = 0; i < COUNTDOWN_TICKS + 2; i++) tickRoom(playing, t0, rand);
-  const me = playing.state.snakes.find((s) => s.id === 'a');
+  const me = playing.state.snakes.find((s) => s.id === pilot.id);
   const h0 = me.heading;
-  steerPlayer(playing, 'a', -1);
+  steerPlayer(playing, pilot.id, -1);
   for (let i = 0; i < 20; i++) tickRoom(playing, t0, rand);
   assert(me.heading < h0 - 0.2, 'room steering turns the seated snake');
 
   const batched = createRoom();
-  joinRoom(batched, { id: 'a', name: 'A' }, t0);
+  joinRoom(batched, { name: 'A' }, t0);
   let held = [];
   for (let i = 0; i < COUNTDOWN_TICKS + 90; i++) {
     const before = batched.pendingEvents.length;
@@ -346,25 +350,27 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   assert(flushed.events.some((e) => e.type === 'power' && e.kind === 2), 'batched snapshot keeps pickup events');
 
   const grace = createRoom();
-  joinRoom(grace, { id: 'a', name: 'A' }, t0);
+  const rider = joinRoom(grace, { name: 'A' }, t0);
   for (let i = 0; i < COUNTDOWN_TICKS + 5; i++) tickRoom(grace, t0, rand);
-  leaveRoom(grace, 'a', t0);
+  leaveRoom(grace, rider.id, t0);
   for (let i = 0; i < 30; i++) tickRoom(grace, t0 + 1000, rand);
-  assert(grace.state.snakes.some((s) => s.id === 'a' && s.alive), 'snake stays alive during the grace window');
-  joinRoom(grace, { id: 'a', name: 'A' }, t0 + 1500);
-  assert.equal(seatInfo(grace, 'a', t0 + 1500).seat, 'playing', 'reconnect reattaches the same seat');
+  assert(grace.state.snakes.some((s) => s.id === rider.id && s.alive), 'snake stays alive during the grace window');
+  joinRoom(grace, { id: rider.id, token: rider.token, name: 'A' }, t0 + 1500);
+  assert.equal(seatInfo(grace, rider.id, t0 + 1500).seat, 'playing', 'reconnect reattaches the same seat');
 
-  leaveRoom(grace, 'a', t0 + 2000);
+  leaveRoom(grace, rider.id, t0 + 2000);
   tickRoom(grace, t0 + 2000 + GRACE_MS + 10, rand);
-  assert(!grace.members.some((m) => m.id === 'a'), 'grace expiry drops the disconnected player');
+  assert(!grace.members.some((m) => m.id === rider.id), 'grace expiry drops the disconnected player');
+  assert(!grace.state.snakes.some((s) => s.id === rider.id), 'expired snakes leave the empty room');
   assert.equal(shouldRun(grace, t0 + 2000 + GRACE_MS + 10), false, 'empty rooms stop the loop');
   assert.equal(tickRoom(grace, t0 + 2000 + GRACE_MS + 20, rand), null);
 
   const crowded = createRoom();
-  for (let i = 0; i < 7; i++) joinRoom(crowded, { id: `p${i}`, name: `P${i}` }, t0 + i);
+  const crowd = [];
+  for (let i = 0; i < 7; i++) crowd.push(joinRoom(crowded, { name: `P${i}` }, t0 + i));
   tickRoom(crowded, t0 + 10, rand);
-  assert.equal(seatInfo(crowded, 'p6', t0 + 10).seat, 'queue', 'seventh human waits in queue');
-  assert.equal(snapshot(crowded, t0 + 10, 'p0', false).players, 7);
+  assert.equal(seatInfo(crowded, crowd[6].id, t0 + 10).seat, 'queue', 'seventh human waits in queue');
+  assert.equal(snapshot(crowded, t0 + 10, crowd[0].id, false).players, 7);
 }
 
 console.log('ok');

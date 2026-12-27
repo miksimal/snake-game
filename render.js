@@ -175,14 +175,23 @@ export function createRenderer(canvas, labels, minimap, myId) {
     };
   }
 
+  function cloneView(state) {
+    return {
+      ...state,
+      snakes: (state.snakes || []).map((s) => ({
+        ...s,
+        segs: (s.segs || s.b || []).map((p) => [p[0], p[1]]),
+      })),
+      food: (state.food || []).map((f) => (Array.isArray(f) ? [...f] : { ...f })),
+      events: state.events || [],
+    };
+  }
+
   function update(state, nextAlpha = 1) {
     alpha = nextAlpha;
-    if (cur && state.tick === cur.tick && state.phase === cur.phase) {
-      cur = state;
-      return;
-    }
+    if (cur && state.tick === cur.tick && state.phase === cur.phase) return;
     prev = cur;
-    cur = state;
+    cur = cloneView(state);
     for (const e of state.events || []) {
       if (e.type === 'death') {
         const old = prev?.snakes.find((s) => s.id === e.id) ?? state.snakes.find((s) => s.id === e.id);
@@ -195,6 +204,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
     }
   }
 
+  function setMyId(next) { myId = next; }
   function setMode(next) { mode = next; }
   function getMode() { return mode; }
   function setTuning(next) { tuning = { ...tuning, ...next }; }
@@ -429,5 +439,5 @@ export function createRenderer(canvas, labels, minimap, myId) {
   }
   requestAnimationFrame(frame);
 
-  return { update, setMode, getMode, setTuning, pulseShake };
+  return { update, setMode, getMode, setTuning, pulseShake, setMyId };
 }

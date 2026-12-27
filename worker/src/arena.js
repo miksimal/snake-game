@@ -83,12 +83,25 @@ export class ArenaRoom {
     catch { return; }
 
     if (data.type === 'hello') {
-      const id = String(data.id || '').slice(0, 64);
-      if (!id) return;
-      ws.serializeAttachment({ id });
-      joinRoom(this.room, { id, name: data.name });
+      if (this.attachment(ws).id) return;
+      const person = joinRoom(this.room, {
+        id: String(data.id || '').slice(0, 64),
+        token: String(data.token || '').slice(0, 64),
+        name: data.name,
+      });
+      for (const other of this.sockets()) {
+        if (other !== ws && this.attachment(other).id === person.id) {
+          try { other.close(4000, 'replaced'); } catch {}
+        }
+      }
+      ws.serializeAttachment({ id: person.id });
       this.startLoop();
-      this.send(ws, { type: 'welcome', ...snapshot(this.room, Date.now(), id, false) });
+      this.send(ws, {
+        type: 'welcome',
+        id: person.id,
+        token: person.token,
+        ...snapshot(this.room, Date.now(), person.id, false),
+      });
       await this.persist();
       return;
     }
@@ -103,7 +116,8 @@ export class ArenaRoom {
   async webSocketClose(ws) {
     await this.ready;
     const { id } = this.attachment(ws);
-    if (id) leaveRoom(this.room, id);
+    const stillHere = id && this.sockets().some((other) => other !== ws && this.attachment(other).id === id);
+    if (id && !stillHere) leaveRoom(this.room, id);
     if (!shouldRun(this.room)) this.stopLoop();
     else this.startLoop();
     await this.persist();

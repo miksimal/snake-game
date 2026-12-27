@@ -11,8 +11,15 @@ export { TICK_MS };
 const ROOM_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 export function sanitizeRoom(value) {
-  const slug = String(value || 'main').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32);
+  const slug = String(value || 'main').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, '').slice(0, 32);
   return ROOM_RE.test(slug) ? slug : 'main';
+}
+
+function mint() {
+  try {
+    if (globalThis.crypto?.randomUUID) return crypto.randomUUID();
+  } catch {}
+  return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export function createRoom() {
@@ -49,17 +56,18 @@ export function shouldRun(room, now = Date.now()) {
   return room.members.some((m) => m.connected || (m.disconnectedAt && now - m.disconnectedAt < GRACE_MS));
 }
 
-export function joinRoom(room, { id, name }, now = Date.now()) {
+export function joinRoom(room, { id, name, token }, now = Date.now()) {
   const clean = String(name || 'Noodle').trim().slice(0, 14) || 'Noodle';
-  const existing = member(room, id);
-  if (existing) {
+  const existing = id ? member(room, id) : null;
+  if (existing && token && existing.token === token) {
     existing.name = clean;
     existing.connected = true;
     existing.disconnectedAt = 0;
     return existing;
   }
   const next = {
-    id,
+    id: mint(),
+    token: mint(),
     name: clean,
     connected: true,
     disconnectedAt: 0,
@@ -99,6 +107,8 @@ export function expireGrace(room, now = Date.now()) {
 export function tickRoom(room, now = Date.now(), rand = Math.random) {
   expireGrace(room, now);
   if (!shouldRun(room, now)) {
+    const keep = new Set(room.members.map((m) => m.id));
+    room.state.snakes = room.state.snakes.filter((s) => s.bot || keep.has(s.id));
     room.running = false;
     return null;
   }

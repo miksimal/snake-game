@@ -1,20 +1,31 @@
 // Cloudflare WebSocket client. Solo mode never imports a backend.
 export const MAX_PLAYERS = 6;
 
-export function playerId() {
+function makeId() {
   try {
-    const saved = sessionStorage.getItem('snake-player');
-    if (saved) return saved;
-    const id = crypto.randomUUID();
-    sessionStorage.setItem('snake-player', id);
-    return id;
-  } catch {
-    return crypto.randomUUID();
-  }
+    if (globalThis.crypto?.randomUUID) return crypto.randomUUID();
+  } catch {}
+  return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function playerSession() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('snake-session') || 'null');
+    if (saved?.id && saved?.token) return saved;
+  } catch {}
+  return { id: makeId(), token: '' };
+}
+
+export function saveSession(session) {
+  try { sessionStorage.setItem('snake-session', JSON.stringify(session)); } catch {}
+}
+
+export function playerId() {
+  return playerSession().id;
 }
 
 export function roomSlug(value) {
-  const slug = String(value || 'main').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32);
+  const slug = String(value || 'main').trim().toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, '').slice(0, 32);
   return slug || 'main';
 }
 
@@ -23,14 +34,16 @@ export function serverUrl(configUrl, search = '') {
   return (params.get('server') || configUrl || '').replace(/\/$/, '');
 }
 
-export function connectRoom({ url, room, id, name, onState, onStatus }) {
+export function connectRoom({ url, room, id, token, name, onState, onStatus, onIdentity }) {
   let ws = null;
   let closed = false;
   let attempt = 0;
-  let lastSteer = null;
+  let desiredSteer = 0;
+  let steered = false;
   let pingTimer = null;
   let retryTimer = null;
   let status = 'connecting';
+  let session = { id, token: token || '' };
 
   const setStatus = (next, extra = {}) => {
     status = next;
@@ -43,7 +56,11 @@ export function connectRoom({ url, room, id, name, onState, onStatus }) {
   }
 
   function send(payload) {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
   }
 
   function open() {
@@ -52,7 +69,8 @@ export function connectRoom({ url, room, id, name, onState, onStatus }) {
     ws = new WebSocket(wsUrl());
     ws.addEventListener('open', () => {
       attempt = 0;
-      send({ type: 'hello', id, name });
+      send({ type: 'hello', id: session.id, token: session.token, name });
+      if (steered) send({ type: 'steer', value: desiredSteer });
       setStatus('online');
       clearInterval(pingTimer);
       pingTimer = setInterval(() => send({ type: 'ping', t: Date.now() }), 15000);
@@ -60,6 +78,11 @@ export function connectRoom({ url, room, id, name, onState, onStatus }) {
     ws.addEventListener('message', (event) => {
       let data;
       try { data = JSON.parse(event.data); } catch { return; }
+      if (data.type === 'welcome' && data.id && data.token) {
+        session = { id: data.id, token: data.token };
+        saveSession(session);
+        onIdentity?.(session);
+      }
       if (data.type === 'welcome' || data.type === 'state') {
         setStatus('online', data);
         onState(data);
@@ -82,9 +105,10 @@ export function connectRoom({ url, room, id, name, onState, onStatus }) {
 
   return {
     get status() { return status; },
+    get id() { return session.id; },
     steer(value) {
-      if (value === lastSteer) return;
-      lastSteer = value;
+      desiredSteer = value;
+      steered = true;
       send({ type: 'steer', value });
     },
     rename(next) {

@@ -6,13 +6,14 @@ import { createSteerPad } from './swipe.js';
 import { createAudio } from './audio.js';
 import { crashLine, treatLine, SHOWS } from './words.js';
 import { MULTIPLAYER_URL } from './config.js';
-import { connectRoom, playerId, roomSlug, serverUrl } from './net.js';
+import { connectRoom, playerSession, roomSlug, serverUrl } from './net.js';
 
 const ANIMALS = ['Cobra', 'Mamba', 'Viper', 'Python', 'Adder', 'Boa', 'Krait', 'Racer'];
 const params = new URLSearchParams(location.search);
 const room = roomSlug(params.get('room') || 'main');
 const backend = serverUrl(MULTIPLAYER_URL, location.search);
-const id = playerId();
+const session = playerSession();
+let id = session.id;
 const randomName = `${ANIMALS[Math.floor(Math.random() * ANIMALS.length)]}-${Math.floor(10 + Math.random() * 90)}`;
 const cleanName = (v) => v.trim().slice(0, 14);
 let saved = '';
@@ -317,7 +318,12 @@ if (multiplayer) {
     room,
     id,
     name,
+    token: session.token,
     onState: applySnapshot,
+    onIdentity(next) {
+      id = next.id;
+      view.setMyId(id);
+    },
     onStatus(info) {
       netStatus = info.status;
       renderStatus(info);
