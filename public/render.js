@@ -141,7 +141,13 @@ export function createRenderer(canvas, labels, minimap, myId) {
       new THREE.MeshBasicMaterial({ color: '#ffffff' }),
     );
     cap.position.y = 9.1;
-    group.add(beam, cap);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.75, 1.05, 32),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.06;
+    group.add(beam, cap, ring);
     group.visible = false;
     scene.add(group);
     return group;
@@ -159,7 +165,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
 
   const party = createParty(scene);
   const SNACK = '🍎';
-  const TREATS = { [DONUT]: ['🍩', '#ffd23f'], [CHILLI]: ['🌶️', '#fff3c4'] };
+  const TREATS = { [DONUT]: '🍩', [CHILLI]: '🌶️' };
   const BEACON = { [DONUT]: '#ffd23f', [CHILLI]: '#ff5a36' };
 
   let mode = 'fp';
@@ -386,9 +392,14 @@ export function createRenderer(canvas, labels, minimap, myId) {
 
     if (winner) {
       party.frame(dt, place, bodies[winner.c % 8], eyes, pupils, (cur.round ?? 0) % 3);
-      desired.copy(fitBoardPose(0.78));
-      desired.y += 2;
-      desiredLook.set(0, 4, 0);
+      if (camera.aspect < 1) {
+        desired.set(0, 6.5, 19 / Math.max(0.45, camera.aspect));
+        desiredLook.set(0, 3.5, 0);
+      } else {
+        desired.copy(fitBoardPose(0.78));
+        desired.y += 2;
+        desiredLook.set(0, 4, 0);
+      }
       camera.fov += (boardFov() - camera.fov) * Math.min(1, dt * 3);
     } else {
       party.hide();
@@ -396,8 +407,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
         let beacon = 0;
         cur.food.slice(0, snacks.length).forEach((f, i) => {
           const sprite = snacks[i];
-          const [char, halo] = TREATS[f.kind] ?? [SNACK];
-          sprite.material = emoji(char, halo);
+          sprite.material = emoji(TREATS[f.kind] ?? SNACK);
           sprite.position.set(world(f.x), 0.85 + 0.12 * Math.sin(now / 250 + f.x), world(f.y));
           const near = Math.min(1, Math.max(0.3, (sprite.position.distanceTo(camPos) - 0.8) / 3.5));
           sprite.scale.setScalar((f.kind ? 1.9 + 0.15 * Math.sin(now / 150) : 1.05) * near);
@@ -409,6 +419,8 @@ export function createRenderer(canvas, labels, minimap, myId) {
             const color = BEACON[f.kind];
             g.children[0].material.color.set(color);
             g.children[1].material.color.set(color);
+            g.children[2].material.color.set(color);
+            g.children[2].scale.setScalar(1 + 0.12 * Math.sin(now / 150));
           }
         });
 
