@@ -285,11 +285,10 @@ export function createRenderer(canvas, labels, minimap, myId) {
   function boardFov() {
     return camera.aspect < 1 ? 68 : 42;
   }
-  function fitBoardPose() {
+  function fitBoardPose(tilt = camera.aspect < 1 ? 0.3 : 0.78) {
     const probe = camera.clone();
     probe.fov = boardFov();
     probe.aspect = camera.aspect;
-    const tilt = camera.aspect < 1 ? 0.3 : 0.78;
     for (let dist = 20; dist < 90; dist += 0.6) {
       probe.position.set(0, dist * 0.82, dist * tilt);
       probe.lookAt(0, 0, 0);
@@ -387,7 +386,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
 
     if (winner) {
       party.frame(dt, place, bodies[winner.c % 8], eyes, pupils, (cur.round ?? 0) % 3);
-      desired.copy(fitBoardPose());
+      desired.copy(fitBoardPose(0.78));
       desired.y += 2;
       desiredLook.set(0, 4, 0);
       camera.fov += (boardFov() - camera.fov) * Math.min(1, dt * 3);

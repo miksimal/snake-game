@@ -118,6 +118,7 @@ li.out { opacity: 0.4; }
   #feed { top: calc(100px + env(safe-area-inset-top)); }
   #clock { top: calc(10px + env(safe-area-inset-top)); }
   #banner.quiet { padding-top: calc(104px + env(safe-area-inset-top)); }
+  #banner.win { padding-top: calc(104px + env(safe-area-inset-top)); }
   #menu-toggle {
     display: block; position: absolute; z-index: 3; left: 10px; bottom: calc(10px + env(safe-area-inset-bottom));
     width: 44px; height: 44px; padding: 0; font-size: 20px; background: #26335ce6; color: #e2e8f0; border-radius: 12px;
