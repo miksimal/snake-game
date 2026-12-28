@@ -2,7 +2,7 @@
 import assert from 'node:assert';
 import {
   createState, syncPlayers, step, steer, SIZE, COUNTDOWN_TICKS, ROUND_TICKS,
-  DONUT, CHILLI, GHOST, CONST, DT, DEFAULT_TUNING,
+  DONUT, CHILLI, CONST, DT, DEFAULT_TUNING, RESPAWN_TICKS, SHIELD_TICKS,
 } from './public/game.js';
 
 function mulberry32(a) {
@@ -33,7 +33,7 @@ function isolate(state) {
   bots.forEach((s, i) => {
     if (i === 0) {
       s.alive = true;
-      s.ghost = 9999;
+      s.shield = 9999;
       s.x = 8;
       s.y = 8;
       s.heading = 0;
@@ -125,7 +125,7 @@ function isolate(state) {
   const me = state.snakes.find((s) => s.id === 'a');
   const rival = state.snakes.filter((s) => s.bot && !s.alive)[0] ?? state.snakes.find((s) => s.bot && s.x !== 8);
   rival.alive = true;
-  rival.ghost = 0;
+  rival.shield = 0;
   rival.x = 16.2;
   rival.y = 15;
   rival.heading = Math.PI;
@@ -219,16 +219,15 @@ function isolate(state) {
   me.y = 15;
   me.heading = 0;
   me.trail = [[15, 15]];
-  state.food = [{ x: 15.3, y: 15, kind: GHOST }];
+  me.shield = SHIELD_TICKS;
   steer(state, 'a', 0);
   tick();
-  assert(me.ghost > 0, 'ghost treat starts phasing');
   for (let i = 0; i < 25; i++) {
     rival.x = 16.1;
     rival.y = 15;
     tick();
   }
-  assert(me.alive, 'ghost phases through rival snakes');
+  assert(me.alive, 'spawn shield phases through rival snakes');
 }
 
 {
@@ -239,6 +238,7 @@ function isolate(state) {
     tick();
     for (const e of state.events) {
       if (e.type === 'power') treats.add(e.kind);
+      assert(e.type !== 'power' || e.kind === DONUT || e.kind === CHILLI, 'only donut and chilli treats');
       if (e.type === 'eat' || e.type === 'power') ate++;
     }
     for (const s of state.snakes) {
@@ -247,10 +247,9 @@ function isolate(state) {
       assert(s.segs.length === s.length, 'body is sampled to the snake length');
     }
     if (state.phase === 'playing') {
-      const alive = state.snakes.filter((s) => s.alive);
-      if (alive.some((s) => s.score > 0)) {
-        const king = alive.find((s) => s.id === state.crown);
-        assert(king && alive.every((s) => s.score <= king.score), 'one living leader wears the crown');
+      if (state.snakes.some((s) => s.score > 0)) {
+        const king = state.snakes.find((s) => s.id === state.crown);
+        assert(king && state.snakes.every((s) => s.score <= king.score), 'the points leader wears the crown');
       }
     }
     if (state.phase !== 'playing' && i > 200) break;
@@ -528,6 +527,49 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   const localUpgrade = await worker.fetch(req('/ws/main', { origin: localHost }), env);
   assert.equal(localUpgrade.status, 200);
   assert(arenaHits > 0, 'allowed WebSocket Origin is forwarded to the Durable Object');
+}
+
+
+{
+  const { state, tick } = boot(14);
+  isolate(state);
+  const me = state.snakes.find((s) => s.id === 'a');
+  me.x = SIZE - 0.6;
+  me.y = 15;
+  me.heading = 0;
+  me.trail = [[me.x, me.y]];
+  me.score = 7;
+  steer(state, 'a', 0);
+  let ticksDead = 0;
+  for (let i = 0; i < 30 && me.alive; i++) tick();
+  assert(!me.alive, 'wall crash knocks the snake out');
+  assert(state.events.some((e) => e.type === 'death' && e.id === 'a' && e.wall), 'wall deaths are labelled');
+  while (!me.alive && ticksDead < RESPAWN_TICKS + 5) {
+    tick();
+    ticksDead++;
+  }
+  assert(me.alive, 'snake respawns after a short wait');
+  assert(ticksDead <= RESPAWN_TICKS + 1, 'respawn takes about two seconds');
+  assert.equal(me.score, 7, 'points survive a crash');
+  assert.equal(me.length, CONST.START_LEN, 'respawn resets length');
+  assert(me.shield > 0, 'respawn starts with a shield');
+  assert(me.x > 5 && me.x < SIZE - 5 && me.y > 5 && me.y < SIZE - 5, 'respawn is away from the walls');
+  assert(state.events.some((e) => e.type === 'spawn' && e.id === 'a'));
+}
+
+{
+  const { state, tick } = boot(16);
+  const me = state.snakes.find((s) => s.id === 'a');
+  for (const s of state.snakes) if (s.id !== 'a') s.alive = false;
+  tick();
+  assert.equal(state.phase, 'playing', 'round keeps running with one snake left');
+  me.score = 0;
+  for (const s of state.snakes) s.score = s.id === 'a' ? 2 : 9;
+  state.snakes.find((s) => s.id !== 'a').respawn = 0;
+  state.timer = 1;
+  tick();
+  assert.equal(state.phase, 'over', 'round ends when the clock runs out');
+  assert.notEqual(state.winner.id, 'a', 'most points wins, not the last one alive');
 }
 
 console.log('ok');

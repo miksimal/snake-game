@@ -75,15 +75,20 @@ function renderBanner() {
   let quiet = false;
   if (state.phase === 'countdown') {
     title = seconds;
-    sub = 'Last noodle standing wins';
+    sub = `Most points in ${Math.round((ROUND_TICKS * TICK_MS) / 1000)}s wins`;
   } else if (state.phase === 'over') {
-    title = !state.winner ? 'Everybody bonked!' : state.winner.id === id ? 'YOU ARE' : `${state.winner.name} IS`;
-    sub = state.winner ? SHOWS[(state.round ?? 0) % SHOWS.length] : 'No noodle survived';
+    title = !state.winner ? 'Nobody scored!' : state.winner.id === id ? 'YOU ARE' : `${state.winner.name} IS`;
+    sub = state.winner ? SHOWS[(state.round ?? 0) % SHOWS.length] : 'Eat some snacks next time';
   } else if (me?.alive && ROUND_TICKS - state.timer < 70) {
     title = 'SSSLITHER!';
+    quiet = true;
+  } else if (me && !me.alive && me.respawn > 0) {
+    title = `Back in ${Math.ceil((me.respawn * TICK_MS) / 1000)}…`;
+    sub = 'You keep your points';
+    quiet = true;
   } else if (!me?.alive) {
     title = me ? "You're out" : (state.seat === 'queue' ? 'In the queue' : 'Round starting');
-    sub = state.seat === 'queue' ? 'You slither in when a seat opens' : 'Watch the bots or wait for the next round';
+    sub = state.seat === 'queue' ? 'You slither in when a seat opens' : 'You join the next round';
     quiet = true;
   }
   const el = $('#banner');
@@ -165,6 +170,7 @@ function onEvents() {
       announce(e);
       if (e.id === id) {
         audio.crash();
+        buzz(120);
         view.pulseShake(1);
       } else if (me?.alive) {
         const dx = (e.x ?? 0) - me.x;
@@ -174,7 +180,20 @@ function onEvents() {
     }
   }
   audio.hum(me?.alive ? me.speed : 0, !!(me?.alive && me.fast > 0));
+  warnWall();
   $('#speedlines').hidden = !(me?.alive && me.fast > 0 && camMode === 'fp');
+}
+
+function buzz(ms) {
+  try { navigator.vibrate?.(ms); } catch {}
+}
+
+let warned = false;
+function warnWall() {
+  const danger = view.danger();
+  $('#danger').style.opacity = danger.toFixed(2);
+  if (danger > 0.5 && !warned) buzz(40);
+  warned = danger > 0.5;
 }
 
 function applySnapshot(next) {
@@ -254,6 +273,21 @@ input.addEventListener('change', () => {
 });
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
 
+const RULES_KEY = 'snake-rules-seen';
+const touch = matchMedia('(pointer: coarse)').matches;
+$('#rules-steer').textContent = touch
+  ? 'Hold the left or right side of the screen, or drag.'
+  : 'A / D or ← / →. Press V to switch camera.';
+$('#hint').textContent = touch ? 'Hold left or right side to steer' : 'A/D or ←/→ to steer · V camera';
+function closeRules() {
+  if (!$('#rules').open) return;
+  $('#rules').close();
+  try { localStorage.setItem(RULES_KEY, '1'); } catch {}
+}
+$('#rules-go').addEventListener('click', closeRules);
+$('#rules').addEventListener('cancel', () => { try { localStorage.setItem(RULES_KEY, '1'); } catch {} });
+$('#help').addEventListener('click', () => $('#rules').showModal());
+
 $('#camera').addEventListener('click', () => setCamera(camMode === 'fp' ? 'board' : 'fp'));
 $('#mute').addEventListener('click', () => {
   audio.unlock();
@@ -272,7 +306,7 @@ view.setTuning(state.tuning);
 $('#mute').textContent = audio.muted ? 'Muted' : 'Sound on';
 
 addEventListener('keydown', (e) => {
-  if ($('#share')?.open || e.target === input || e.target.closest?.('#tune, input, textarea, select, dialog')) return;
+  if ($('#share')?.open || $('#rules')?.open || e.target === input || e.target.closest?.('#tune, input, textarea, select, dialog')) return;
   audio.unlock();
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { keys.left = true; e.preventDefault(); }
   if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { keys.right = true; e.preventDefault(); }
@@ -286,7 +320,7 @@ addEventListener('keyup', (e) => {
 const pad = createSteerPad((v) => { padSteer = v; if (v) $('#hint').hidden = true; });
 const board = $('main');
 addEventListener('pointerdown', (e) => {
-  if ($('#share')?.open || e.target.closest('button, input, form, label, dialog')) return;
+  if ($('#share')?.open || $('#rules')?.open || e.target.closest('button, input, form, label, dialog')) return;
   audio.unlock();
   if (e.isPrimary) pad.start(e.clientX, e.clientY, innerWidth);
 });
@@ -354,5 +388,11 @@ async function startPlay() {
   });
 }
 
-startPlay();
+let seen = false;
+try { seen = !!localStorage.getItem(RULES_KEY); } catch {}
+if (seen) startPlay();
+else {
+  $('#rules').addEventListener('close', startPlay, { once: true });
+  $('#rules').showModal();
+}
 requestAnimationFrame(frame);

@@ -1,6 +1,6 @@
 // three.js view of the continuous game state. Reads state, never changes it.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
-import { SIZE, DONUT, CHILLI, GHOST, DEFAULT_TUNING } from './game.js';
+import { SIZE, DONUT, CHILLI, DEFAULT_TUNING, wallAhead } from './game.js';
 import { emoji } from './emoji.js';
 import { createParty } from './party.js';
 
@@ -38,11 +38,49 @@ export function createRenderer(canvas, labels, minimap, myId) {
   grid.position.y = 0.02;
   scene.add(grid);
 
+  // Hazard-striped walls and a red floor band so the edge reads as danger from far away.
+  const stripes = document.createElement('canvas');
+  stripes.width = stripes.height = 64;
+  const sctx = stripes.getContext('2d');
+  sctx.fillStyle = '#1a0b12';
+  sctx.fillRect(0, 0, 64, 64);
+  sctx.fillStyle = '#ff3b5c';
+  for (let i = -64; i < 128; i += 32) {
+    sctx.beginPath();
+    sctx.moveTo(i, 64);
+    sctx.lineTo(i + 16, 64);
+    sctx.lineTo(i + 80, 0);
+    sctx.lineTo(i + 64, 0);
+    sctx.fill();
+  }
+  const stripeMap = new THREE.CanvasTexture(stripes);
+  stripeMap.colorSpace = THREE.SRGBColorSpace;
+  stripeMap.wrapS = stripeMap.wrapT = THREE.RepeatWrapping;
+  stripeMap.repeat.set(SIZE / 1.6, 1);
   const wallMat = new THREE.MeshStandardMaterial({
-    color: '#102033', emissive: '#123c3a', emissiveIntensity: 0.35, roughness: 0.4,
+    color: '#ffffff', map: stripeMap, emissive: '#ff3b5c', emissiveMap: stripeMap, emissiveIntensity: 0.55, roughness: 0.5,
   });
-  const neonMat = new THREE.MeshBasicMaterial({ color: '#4ade80' });
-  const wallH = 2.4;
+  const neonMat = new THREE.MeshBasicMaterial({ color: '#ff5a7a' });
+  const fade = document.createElement('canvas');
+  fade.width = 4;
+  fade.height = 64;
+  const fctx = fade.getContext('2d');
+  const grad = fctx.createLinearGradient(0, 0, 0, 64);
+  grad.addColorStop(0, '#ff3b5c');
+  grad.addColorStop(1, 'transparent');
+  fctx.fillStyle = grad;
+  fctx.fillRect(0, 0, 4, 64);
+  const bandMat = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(fade), transparent: true, opacity: 0.42, depthWrite: false,
+  });
+  const BAND = 2.6;
+  for (const angle of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const band = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, BAND), bandMat);
+    band.rotation.set(-Math.PI / 2, 0, angle);
+    band.position.set(-Math.sin(angle) * (half - BAND / 2), 0.03, -Math.cos(angle) * (half - BAND / 2));
+    scene.add(band);
+  }
+  const wallH = 1.6;
   const walls = [
     [0, wallH / 2, -half, SIZE + 0.4, wallH, 0.35],
     [0, wallH / 2, half, SIZE + 0.4, wallH, 0.35],
@@ -120,9 +158,9 @@ export function createRenderer(canvas, labels, minimap, myId) {
   }
 
   const party = createParty(scene);
-  const SNACKS = ['🍕', '🍓', '🌮', '🍎', '🥨'];
-  const TREATS = { [DONUT]: ['🍩', '#ffd23f'], [CHILLI]: ['🌶️', '#ff5a36'], [GHOST]: ['👻', '#a5b4fc'] };
-  const BEACON = { [DONUT]: '#ffd23f', [CHILLI]: '#ff5a36', [GHOST]: '#a5b4fc' };
+  const SNACK = '🍎';
+  const TREATS = { [DONUT]: ['🍩', '#ffd23f'], [CHILLI]: ['🌶️', '#ff5a36'] };
+  const BEACON = { [DONUT]: '#ffd23f', [CHILLI]: '#ff5a36' };
 
   let mode = 'fp';
   let tuning = { ...DEFAULT_TUNING };
@@ -199,9 +237,17 @@ export function createRenderer(canvas, labels, minimap, myId) {
         if (e.id === myId) shake = 1;
       }
       if (e.type === 'eat' || e.type === 'power') {
-        burst(e.x, e.y, e.kind === DONUT ? '#ffd23f' : e.kind === CHILLI ? '#ff5a36' : e.kind === GHOST ? '#a5b4fc' : '#fb7185', 10, 0.8);
+        burst(e.x, e.y, e.kind === DONUT ? '#ffd23f' : e.kind === CHILLI ? '#ff5a36' : '#fb7185', 10, 0.8);
       }
     }
+  }
+
+  // 0 when the wall is far ahead, 1 when the head is about to hit it.
+  function meDanger() {
+    const me = cur?.snakes.find((s) => s.id === myId && s.alive);
+    if (!me || cur.phase !== 'playing') return 0;
+    const reach = Math.max(4, (me.speed || DEFAULT_TUNING.baseSpeed) * 0.75);
+    return Math.max(0, Math.min(1, 1 - wallAhead(me.x, me.y, me.heading) / reach));
   }
 
   function setMyId(next) { myId = next; }
@@ -279,7 +325,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
     map.fillStyle = '#0b1220cc';
     map.fillRect(-half * scale, -half * scale, SIZE * scale, SIZE * scale);
     for (const f of food) {
-      map.fillStyle = f.kind === DONUT ? '#ffd23f' : f.kind === CHILLI ? '#ff5a36' : f.kind === GHOST ? '#a5b4fc' : '#fb7185';
+      map.fillStyle = f.kind === DONUT ? '#ffd23f' : f.kind === CHILLI ? '#ff5a36' : '#fb7185';
       map.beginPath();
       map.arc(world(f.x) * scale, world(f.y) * scale, f.kind ? 3.4 : 2.2, 0, Math.PI * 2);
       map.fill();
@@ -326,6 +372,9 @@ export function createRenderer(canvas, labels, minimap, myId) {
     });
 
     for (const mesh of [...bodies, ...heads, eyes, pupils, spooky]) mesh.count = 0;
+    const ahead = meDanger();
+    wallMat.emissiveIntensity = 0.55 + ahead * (1.2 + 0.6 * Math.sin(now / 70));
+    neonMat.color.set(ahead > 0.5 && Math.floor(now / 90) % 2 ? '#ffffff' : '#ff5a7a');
     for (const sprite of snacks) sprite.visible = false;
     for (const b of beacons) b.visible = false;
 
@@ -347,7 +396,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
         let beacon = 0;
         cur.food.slice(0, snacks.length).forEach((f, i) => {
           const sprite = snacks[i];
-          const [char, halo] = TREATS[f.kind] ?? [SNACKS[Math.abs(Math.floor(f.x * 7 + f.y)) % SNACKS.length]];
+          const [char, halo] = TREATS[f.kind] ?? [SNACK];
           sprite.material = emoji(char, halo);
           sprite.position.set(world(f.x), 0.85 + 0.12 * Math.sin(now / 250 + f.x), world(f.y));
           sprite.scale.setScalar(f.kind ? 1.7 + 0.15 * Math.sin(now / 150) : 1.05);
@@ -363,7 +412,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
         });
 
         for (const s of drawn) {
-          const faded = s.ghost > 0 && (s.ghost > 40 || Math.floor(now / 120) % 2);
+          const faded = s.shield > 0 && (s.shield > 40 || Math.floor(now / 120) % 2);
           const mesh = faded ? spooky : bodies[s.c % 8];
           s.segs.forEach(([x, y], i) => {
             if (i === 0) return;
@@ -390,7 +439,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
             ctx.fillStyle = mine ? '#ffffff' : '#cbd5e1';
             const lx = ((p.x + 1) / 2) * labels.width;
             const ly = ((1 - p.y) / 2) * labels.height;
-            const effects = `${s.fast > 0 ? ' 🌶️' : ''}${s.ghost > 0 ? ' 👻' : ''}`;
+            const effects = `${s.fast > 0 ? ' 🌶️' : ''}${s.shield > 0 ? ' 🛡️' : ''}`;
             ctx.fillText(`${mine ? 'YOU' : s.name}${effects}`, lx, ly);
             if (cur.crown === s.id) {
               ctx.font = `${17 * devicePixelRatio}px system-ui`;
@@ -439,5 +488,5 @@ export function createRenderer(canvas, labels, minimap, myId) {
   }
   requestAnimationFrame(frame);
 
-  return { update, setMode, getMode, setTuning, pulseShake, setMyId };
+  return { update, setMode, getMode, setTuning, pulseShake, setMyId, danger: meDanger };
 }
