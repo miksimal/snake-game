@@ -2,24 +2,25 @@ import { ArenaRoom, sanitizeRoom } from './arena.js';
 
 export { ArenaRoom };
 
-const PRODUCTION_ORIGIN = 'https://snake-game-two-taupe-81.vercel.app';
-const PREVIEW_ORIGIN = /^https:\/\/snake-game-[a-z0-9-]+-miksimals-projects\.vercel\.app$/;
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
-export function isAllowedOrigin(origin) {
+export function isAllowedOrigin(origin, requestUrl) {
   if (typeof origin !== 'string' || !origin) return false;
-  return origin === PRODUCTION_ORIGIN
-    || PREVIEW_ORIGIN.test(origin)
-    || LOCAL_ORIGIN.test(origin);
+  if (LOCAL_ORIGIN.test(origin)) return true;
+  try {
+    return Boolean(requestUrl) && origin === new URL(requestUrl).origin;
+  } catch {
+    return false;
+  }
 }
 
-function corsHeaders(origin) {
+function corsHeaders(origin, requestUrl) {
   const headers = {
     'Access-Control-Allow-Methods': 'GET, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     Vary: 'Origin',
   };
-  if (origin && isAllowedOrigin(origin)) {
+  if (origin && isAllowedOrigin(origin, requestUrl)) {
     headers['Access-Control-Allow-Origin'] = origin;
   }
   return headers;
@@ -35,10 +36,10 @@ export default {
     const url = new URL(request.url);
     const wsMatch = url.pathname.match(/^\/ws\/([^/]+)$/);
 
-    if (origin && !isAllowedOrigin(origin)) return forbidden();
-    if (wsMatch && !isAllowedOrigin(origin)) return forbidden();
+    if (origin && !isAllowedOrigin(origin, request.url)) return forbidden();
+    if (wsMatch && !isAllowedOrigin(origin, request.url)) return forbidden();
 
-    const headers = corsHeaders(origin);
+    const headers = corsHeaders(origin, request.url);
     if (request.method === 'OPTIONS') return new Response(null, { headers });
 
     if (url.pathname === '/health') {
@@ -51,6 +52,6 @@ export default {
       return env.ARENA.get(id).fetch(request);
     }
 
-    return new Response('Snake Arena worker', { headers });
+    return new Response('Not found', { status: 404, headers });
   },
 };

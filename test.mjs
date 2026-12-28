@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import {
   createState, syncPlayers, step, steer, SIZE, COUNTDOWN_TICKS, ROUND_TICKS,
   DONUT, CHILLI, GHOST, CONST, DT, DEFAULT_TUNING,
-} from './game.js';
+} from './public/game.js';
 
 function mulberry32(a) {
   return function rand() {
@@ -286,17 +286,47 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
     createRoom, joinRoom, leaveRoom, steerPlayer, tickRoom, snapshot,
     shouldRun, seatInfo, sanitizeRoom, SNAPSHOT_EVERY, GRACE_MS,
   } = await import('./worker/room.js');
-  const { serverUrl, roomSlug } = await import('./net.js');
+  const { serverUrl, roomSlug } = await import('./public/net.js');
 
   assert.equal(serverUrl('', ''), '', 'missing Worker URL falls back to solo');
   assert.equal(serverUrl('wss://arena.example', ''), 'wss://arena.example');
   assert.equal(serverUrl('', '?server=wss://override.example'), 'wss://override.example');
   assert.equal(serverUrl('wss://arena.example', '?solo=1'), '', '?solo=1 forces local play');
-  const { MULTIPLAYER_URL } = await import('./config.js');
-  assert.equal(MULTIPLAYER_URL, 'wss://snake-arena.miksimal.workers.dev');
+  const { MULTIPLAYER_URL, defaultMultiplayerUrl } = await import('./public/config.js');
+  assert.equal(MULTIPLAYER_URL, '', 'Node has no page origin, so the default Worker URL is empty');
+  assert.equal(
+    defaultMultiplayerUrl({ protocol: 'https:', host: 'snake-arena.miksimal.workers.dev' }),
+    'wss://snake-arena.miksimal.workers.dev',
+    'https pages use same-origin wss',
+  );
+  assert.equal(
+    defaultMultiplayerUrl({ protocol: 'https:', host: 'feat-static.snake-arena.miksimal.workers.dev' }),
+    'wss://feat-static.snake-arena.miksimal.workers.dev',
+    'Preview pages use their own Worker origin',
+  );
+  assert.equal(
+    defaultMultiplayerUrl({ protocol: 'http:', host: 'localhost:8787' }),
+    'ws://localhost:8787',
+    'wrangler dev uses same-origin ws',
+  );
+  assert.equal(
+    defaultMultiplayerUrl({ protocol: 'http:', host: '127.0.0.1:8787' }),
+    'ws://127.0.0.1:8787',
+  );
+  assert.equal(defaultMultiplayerUrl({ protocol: 'file:', host: '' }), '', 'file URLs stay in solo mode');
+  assert.equal(
+    serverUrl(defaultMultiplayerUrl({ protocol: 'https:', host: 'snake-arena.miksimal.workers.dev' }), '?solo=1'),
+    '',
+    '?solo=1 still forces local play',
+  );
+  assert.equal(
+    serverUrl(defaultMultiplayerUrl({ protocol: 'https:', host: 'snake-arena.miksimal.workers.dev' }), '?server=wss://override.example'),
+    'wss://override.example',
+    '?server= still overrides the same-origin default',
+  );
   assert.equal(roomSlug('Friday Night!'), 'fridaynight');
   assert.equal(roomSlug('-friday'), 'friday');
-  const { roomLink } = await import('./net.js');
+  const { roomLink } = await import('./public/net.js');
   const invite = new URL(roomLink('friday', 'https://snake.example/?solo=1&room=main&server=wss://arena.example'));
   assert.equal(invite.searchParams.get('room'), 'friday');
   assert.equal(invite.searchParams.get('solo'), null, 'invite links drop solo and keep the room code');
@@ -396,24 +426,34 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   const { isAllowedOrigin } = await import('./worker/src/index.js');
   const worker = (await import('./worker/src/index.js')).default;
 
-  const production = 'https://snake-game-two-taupe-81.vercel.app';
-  const preview = 'https://snake-game-git-foo-miksimals-projects.vercel.app';
+  const productionHost = 'https://snake-arena.miksimal.workers.dev';
+  const previewHost = 'https://feat-static.snake-arena.miksimal.workers.dev';
   const localHost = 'http://localhost:3000';
   const localIp = 'http://127.0.0.1:8787';
-  const allowed = [production, preview, localHost, localIp, 'http://localhost', 'http://127.0.0.1'];
+  const production = productionHost;
+  const preview = previewHost;
   const rejected = [
-    'https://evil-miksimals-projects.vercel.app',
-    'https://snake-game-evil.vercel.app',
-    'https://snake-game-two-taupe-81.vercel.app.evil.com',
+    'https://snake-game-two-taupe-81.vercel.app',
+    'https://snake-game-git-foo-miksimals-projects.vercel.app',
     'https://evil.com',
+    'https://snake-arena.miksimal.workers.dev.evil.com',
     'https://localhost:3000',
     'http://example.com',
     '',
     null,
   ];
 
-  for (const origin of allowed) assert.equal(isAllowedOrigin(origin), true, `${origin} is allowed`);
-  for (const origin of rejected) assert.equal(isAllowedOrigin(origin), false, `${origin} is rejected`);
+  assert.equal(isAllowedOrigin(production, `${productionHost}/health`), true, 'production same-origin is allowed');
+  assert.equal(isAllowedOrigin(preview, `${previewHost}/ws/main`), true, 'Preview same-origin is allowed');
+  assert.equal(isAllowedOrigin(localHost, `${productionHost}/health`), true, 'localhost is allowed against production');
+  assert.equal(isAllowedOrigin(localIp, `${previewHost}/ws/main`), true, '127.0.0.1 is allowed against a Preview Worker');
+  assert.equal(isAllowedOrigin('http://localhost', `${productionHost}/health`), true);
+  assert.equal(isAllowedOrigin('http://127.0.0.1', `${productionHost}/health`), true);
+  assert.equal(isAllowedOrigin(preview, `${productionHost}/health`), false, 'a Preview origin cannot call production');
+  assert.equal(isAllowedOrigin(production, `${previewHost}/health`), false, 'production origin cannot call a Preview Worker');
+  for (const origin of rejected) {
+    assert.equal(isAllowedOrigin(origin, `${productionHost}/health`), false, `${origin} is rejected`);
+  }
 
   let arenaHits = 0;
   const env = {
@@ -429,9 +469,9 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
     },
   };
 
-  const req = (path, { method = 'GET', origin } = {}) => {
+  const req = (path, { method = 'GET', origin, host = productionHost } = {}) => {
     const headers = origin ? { Origin: origin } : {};
-    return new Request(`https://snake-arena.example${path}`, { method, headers });
+    return new Request(`${host}${path}`, { method, headers });
   };
 
   const assertCors = (res, origin) => {
@@ -444,12 +484,18 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
     assert.equal(res.headers.get('Access-Control-Allow-Origin'), null);
   };
 
-  for (const origin of [production, preview, localHost, localIp]) {
-    const health = await worker.fetch(req('/health', { origin }), env);
+  for (const [host, origin] of [
+    [productionHost, production],
+    [previewHost, preview],
+    [productionHost, localHost],
+    [productionHost, localIp],
+    ['http://localhost:8787', 'http://localhost:8787'],
+  ]) {
+    const health = await worker.fetch(req('/health', { origin, host }), env);
     assert.equal(health.status, 200);
     assertCors(health, origin);
 
-    const preflight = await worker.fetch(req('/health', { method: 'OPTIONS', origin }), env);
+    const preflight = await worker.fetch(req('/health', { method: 'OPTIONS', origin, host }), env);
     assert.equal(preflight.status, 200);
     assertCors(preflight, origin);
   }
@@ -459,6 +505,7 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
     assertForbidden(await worker.fetch(req('/health', { method: 'OPTIONS', origin }), env));
     assertForbidden(await worker.fetch(req('/ws/main', { origin }), env));
   }
+  assertForbidden(await worker.fetch(req('/ws/main', { origin: preview, host: productionHost }), env));
   assert.equal(arenaHits, 0, 'disallowed WebSocket origins never reach the Durable Object');
 
   const probe = await worker.fetch(req('/health'), env);
@@ -466,12 +513,20 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   assert.equal(probe.headers.get('Access-Control-Allow-Origin'), null);
   assert.deepEqual(await probe.json(), { ok: true, service: 'snake-arena' });
 
+  const previewProbe = await worker.fetch(req('/health', { host: previewHost }), env);
+  assert.equal(previewProbe.status, 200, 'Preview /health stays reachable without an Origin header');
+
   assertForbidden(await worker.fetch(req('/ws/main'), env));
+  assertForbidden(await worker.fetch(req('/ws/main', { host: previewHost }), env));
   assert.equal(arenaHits, 0, 'missing WebSocket Origin never reaches the Durable Object');
 
-  const upgraded = await worker.fetch(req('/ws/main', { origin: localHost }), env);
+  const upgraded = await worker.fetch(req('/ws/main', { origin: production }), env);
   assert.equal(upgraded.status, 200);
   assert.equal(await upgraded.text(), 'upgraded');
+  const previewUpgrade = await worker.fetch(req('/ws/main', { origin: preview, host: previewHost }), env);
+  assert.equal(previewUpgrade.status, 200);
+  const localUpgrade = await worker.fetch(req('/ws/main', { origin: localHost }), env);
+  assert.equal(localUpgrade.status, 200);
   assert(arenaHits > 0, 'allowed WebSocket Origin is forwarded to the Durable Object');
 }
 

@@ -1,7 +1,7 @@
 // Authoritative room logic. Pure JS so Node tests and the Durable Object share it.
 import {
   createState, syncPlayers, step, steer, TICK_MS, DEFAULT_TUNING,
-} from '../game.js';
+} from '../public/game.js';
 
 export const MAX_SEATS = 6;
 export const SNAPSHOT_EVERY = 3; // 20 Hz from a 60 Hz sim
