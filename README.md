@@ -27,6 +27,7 @@ The Worker ticks a room at 60 Hz only while a human is connected or still inside
 |---|---|
 | `public/game.js` | Continuous rules: movement, steering, walls, treats, bots |
 | `public/` | Static frontend served by Workers Static Assets |
+| `public/_headers` | Sets `Content-Type` on static asset responses; not served as a public file |
 | `worker/` | Cloudflare Worker + SQLite Durable Object rooms |
 | `wrangler.toml` | Worker entry, static assets, Durable Object bindings, and Preview bindings |
 | `public/net.js` | WebSocket client, reconnect, solo fallback helpers |
