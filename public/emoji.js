@@ -16,6 +16,8 @@ export function emoji(char, halo) {
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, 128, 128);
     }
+    // Safari paints colour emoji through fillStyle, so a gradient left here turns them into a blob.
+    ctx.fillStyle = '#000';
     ctx.font = `${halo ? 92 : 104}px system-ui`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
