@@ -148,6 +148,7 @@ function compactSnake(s) {
     fast: s.fast,
     shield: s.shield,
     respawn: s.respawn,
+    joining: s.joining,
   };
 }
 

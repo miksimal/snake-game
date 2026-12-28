@@ -25,6 +25,7 @@
     <div id="feed" aria-live="polite"></div>
     <div id="clock"></div>
     <div id="banner" hidden><strong></strong><span></span></div>
+    <button id="menu-toggle" type="button" aria-label="Menu">☰</button>
     <div id="hud">
       <button id="camera" type="button">View: Chase</button>
       <button id="mute" type="button">Sound on</button>
@@ -45,11 +46,12 @@
   </main>
   <section id="panels">
     <div><h2>This round</h2><ol id="live"></ol></div>
-    <div>
+    <div id="you">
       <h2>You</h2>
       <p id="who"><label>Name <input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done"></label></p>
     </div>
   </section>
+  <div id="stick" hidden><i></i></div>
   <dialog id="rules">
     <h2>How to play</h2>
     <dl>
