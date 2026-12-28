@@ -141,7 +141,13 @@ export function createRenderer(canvas, labels, minimap, myId) {
       new THREE.MeshBasicMaterial({ color: '#ffffff' }),
     );
     cap.position.y = 9.1;
-    group.add(beam, cap);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.75, 1.05, 32),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.06;
+    group.add(beam, cap, ring);
     group.visible = false;
     scene.add(group);
     return group;
@@ -159,7 +165,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
 
   const party = createParty(scene);
   const SNACK = '🍎';
-  const TREATS = { [DONUT]: ['🍩', '#ffd23f'], [CHILLI]: ['🌶️', '#ff5a36'] };
+  const TREATS = { [DONUT]: '🍩', [CHILLI]: '🌶️' };
   const BEACON = { [DONUT]: '#ffd23f', [CHILLI]: '#ff5a36' };
 
   let mode = 'fp';
@@ -285,18 +291,18 @@ export function createRenderer(canvas, labels, minimap, myId) {
   function boardFov() {
     return camera.aspect < 1 ? 68 : 42;
   }
-  function fitBoardPose() {
+  function fitBoardPose(tilt = camera.aspect < 1 ? 0.3 : 0.78) {
     const probe = camera.clone();
     probe.fov = boardFov();
     probe.aspect = camera.aspect;
-    for (let dist = 28; dist < 90; dist += 0.6) {
-      probe.position.set(0, dist * 0.82, dist * 0.78);
+    for (let dist = 20; dist < 90; dist += 0.6) {
+      probe.position.set(0, dist * 0.82, dist * tilt);
       probe.lookAt(0, 0, 0);
       probe.updateMatrixWorld();
       probe.updateProjectionMatrix();
       const fits = boardCorners.every(([x, y, z]) => {
         const p = new THREE.Vector3(x, y, z).project(probe);
-        return Math.abs(p.x) < 0.92 && Math.abs(p.y) < 0.9 && p.z < 1;
+        return Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.9 && p.z < 1;
       });
       if (fits) return probe.position.clone();
     }
@@ -386,9 +392,14 @@ export function createRenderer(canvas, labels, minimap, myId) {
 
     if (winner) {
       party.frame(dt, place, bodies[winner.c % 8], eyes, pupils, (cur.round ?? 0) % 3);
-      desired.copy(fitBoardPose());
-      desired.y += 2;
-      desiredLook.set(0, 4, 0);
+      if (camera.aspect < 1) {
+        desired.set(0, 6.5, 19 / Math.max(0.45, camera.aspect));
+        desiredLook.set(0, 3.5, 0);
+      } else {
+        desired.copy(fitBoardPose(0.78));
+        desired.y += 2;
+        desiredLook.set(0, 4, 0);
+      }
       camera.fov += (boardFov() - camera.fov) * Math.min(1, dt * 3);
     } else {
       party.hide();
@@ -396,10 +407,10 @@ export function createRenderer(canvas, labels, minimap, myId) {
         let beacon = 0;
         cur.food.slice(0, snacks.length).forEach((f, i) => {
           const sprite = snacks[i];
-          const [char, halo] = TREATS[f.kind] ?? [SNACK];
-          sprite.material = emoji(char, halo);
+          sprite.material = emoji(TREATS[f.kind] ?? SNACK);
           sprite.position.set(world(f.x), 0.85 + 0.12 * Math.sin(now / 250 + f.x), world(f.y));
-          sprite.scale.setScalar(f.kind ? 1.7 + 0.15 * Math.sin(now / 150) : 1.05);
+          const near = Math.min(1, Math.max(0.3, (sprite.position.distanceTo(camPos) - 0.8) / 3.5));
+          sprite.scale.setScalar((f.kind ? 1.9 + 0.15 * Math.sin(now / 150) : 1.05) * near);
           sprite.visible = true;
           if (f.kind && beacon < beacons.length) {
             const g = beacons[beacon++];
@@ -408,10 +419,14 @@ export function createRenderer(canvas, labels, minimap, myId) {
             const color = BEACON[f.kind];
             g.children[0].material.color.set(color);
             g.children[1].material.color.set(color);
+            g.children[2].material.color.set(color);
+            g.children[2].scale.setScalar(1 + 0.12 * Math.sin(now / 150));
           }
         });
 
-        for (const s of drawn) {
+        const taken = [];
+        const ordered = [...drawn].sort((a, b) => (b.id === myId) - (a.id === myId));
+        for (const s of ordered) {
           const faded = s.shield > 0 && (s.shield > 40 || Math.floor(now / 120) % 2);
           const mesh = faded ? spooky : bodies[s.c % 8];
           s.segs.forEach(([x, y], i) => {
@@ -433,14 +448,20 @@ export function createRenderer(canvas, labels, minimap, myId) {
           }
           const mine = s.id === myId;
           const p = new THREE.Vector3(hx, 1.9, hz).project(camera);
-          if (p.z < 1) {
-            ctx.font = `700 ${(mine ? 13 : 11) * devicePixelRatio}px system-ui`;
+          if (p.z < 1 && !(mine && useFp)) {
+            const size = (mine ? 13 : useFp ? 11 : 10) * devicePixelRatio;
+            ctx.font = `700 ${size}px system-ui`;
             ctx.textAlign = 'center';
             ctx.fillStyle = mine ? '#ffffff' : '#cbd5e1';
             const lx = ((p.x + 1) / 2) * labels.width;
             const ly = ((1 - p.y) / 2) * labels.height;
             const effects = `${s.fast > 0 ? ' 🌶️' : ''}${s.shield > 0 ? ' 🛡️' : ''}`;
-            ctx.fillText(`${mine ? 'YOU' : s.name}${effects}`, lx, ly);
+            const text = `${mine ? 'YOU' : s.name.replace(' (bot)', '')}${effects}`;
+            const w = ctx.measureText(text).width;
+            const box = [lx - w / 2, ly - size, lx + w / 2, ly];
+            if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+            taken.push(box);
+            ctx.fillText(text, lx, ly);
             if (cur.crown === s.id) {
               ctx.font = `${17 * devicePixelRatio}px system-ui`;
               ctx.fillText('👑', lx, ly - 14 * devicePixelRatio);

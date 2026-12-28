@@ -3,26 +3,18 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 
 const cache = new Map();
 
-export function emoji(char, halo) {
-  const name = `${char}${halo ?? ''}`;
-  if (!cache.has(name)) {
+export function emoji(char) {
+  if (!cache.has(char)) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 128;
     const ctx = canvas.getContext('2d');
-    if (halo) {
-      const glow = ctx.createRadialGradient(64, 64, 8, 64, 64, 64);
-      glow.addColorStop(0, halo);
-      glow.addColorStop(1, 'transparent');
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, 128, 128);
-    }
-    ctx.font = `${halo ? 78 : 104}px system-ui`;
+    ctx.font = '104px system-ui';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(char, 64, 70);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
-    cache.set(name, new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false }));
+    cache.set(char, new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false }));
   }
-  return cache.get(name);
+  return cache.get(char);
 }

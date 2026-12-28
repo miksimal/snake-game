@@ -139,6 +139,7 @@ function makeSnake(info, slot) {
     fast: 0,
     shield: 0,
     respawn: 0,
+    joining: false,
     d: 0,
   };
   placeSnake(snake, x, y, heading);
@@ -177,7 +178,7 @@ function respawn(state, snake, rand) {
   }
   const heading = Math.atan2(SIZE / 2 - best.y, SIZE / 2 - best.x);
   Object.assign(snake, {
-    alive: true, length: START_LEN, grow: 0, steer: 0, fast: 0, shield: SHIELD_TICKS, respawn: 0,
+    alive: true, length: START_LEN, grow: 0, steer: 0, fast: 0, shield: SHIELD_TICKS, respawn: 0, joining: false,
   });
   placeSnake(snake, best.x, best.y, heading);
   state.events.push({ type: 'spawn', id: snake.id, name: snake.name, x: snake.x, y: snake.y });
@@ -214,10 +215,28 @@ function addSnake(state, info) {
   state.snakes.push(snake);
 }
 
+// Mid-round joiners spawn like a respawn; spare bots only leave at the next countdown.
+function joinLate(state, player) {
+  if (state.snakes.length >= SLOTS.length) {
+    const bot = state.snakes.filter((s) => s.bot).sort((a, b) => a.score - b.score)[0];
+    if (!bot) return;
+    state.snakes.splice(state.snakes.indexOf(bot), 1);
+  }
+  const used = new Set(state.snakes.map((s) => s.slot));
+  const slot = SLOTS.findIndex((_, i) => !used.has(i));
+  if (slot < 0) return;
+  const snake = makeSnake(player, slot);
+  Object.assign(snake, { alive: false, respawn: RESPAWN_TICKS, joining: true, trail: [], segs: [] });
+  state.snakes.push(snake);
+}
+
 export function syncPlayers(state, players) {
   const names = new Map(players.map((p) => [p.id, p.name]));
   state.snakes = state.snakes.filter((s) => s.bot || names.has(s.id));
   for (const s of state.snakes) if (!s.bot) s.name = names.get(s.id);
+  if (state.phase === 'playing') {
+    for (const p of players) if (!state.snakes.some((s) => s.id === p.id)) joinLate(state, p);
+  }
   if (state.phase !== 'countdown') return;
 
   const missing = players.filter((p) => !state.snakes.some((s) => s.id === p.id));

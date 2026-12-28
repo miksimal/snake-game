@@ -32,15 +32,38 @@ let netStatus = multiplayer ? 'connecting' : 'solo';
 let soloStarted = false;
 let snapAt = performance.now();
 const SNAP_MS = TICK_MS * 3;
+const RULES_KEY = 'snake-rules-seen';
+const CAMERA_KEY = 'snake-camera';
+const touch = matchMedia('(pointer: coarse)').matches;
+const compact = matchMedia('(max-width: 700px), (max-height: 520px)');
 
-const keys = { left: false, right: false };
+const keys = { left: false, right: false, up: false, down: false };
 let padSteer = 0;
+let padAim = null;
 let acc = 0;
 let last = performance.now();
 let camMode = 'fp';
 let lastSentSteer = 0;
 
+// Board view steers by screen direction: up is -y, right is +x in the sim.
+function aimHeading() {
+  if (camMode !== 'board') return null;
+  const dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  const dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+  if (dx || dy) return Math.atan2(dy, dx);
+  return padAim;
+}
+
 function currentSteer() {
+  const aim = aimHeading();
+  if (aim !== null) {
+    const me = state.snakes.find((s) => s.id === id && s.alive);
+    if (!me) return 0;
+    const d = Math.atan2(Math.sin(aim - me.heading), Math.cos(aim - me.heading));
+    const v = Math.max(-1, Math.min(1, d * 2.5));
+    return Math.abs(v) < 0.05 ? 0 : Math.round(v * 10) / 10;
+  }
+  if (camMode === 'board') return 0;
   if (keys.left && !keys.right) return -1;
   if (keys.right && !keys.left) return 1;
   return padSteer;
@@ -83,8 +106,8 @@ function renderBanner() {
     title = 'SSSLITHER!';
     quiet = true;
   } else if (me && !me.alive && me.respawn > 0) {
-    title = `Back in ${Math.ceil((me.respawn * TICK_MS) / 1000)}…`;
-    sub = 'You keep your points';
+    title = `${me.joining ? 'Joining' : 'Back'} in ${Math.ceil((me.respawn * TICK_MS) / 1000)}…`;
+    sub = me.joining ? 'Most points when the clock runs out wins' : 'You keep your points';
     quiet = true;
   } else if (!me?.alive) {
     title = me ? "You're out" : (state.seat === 'queue' ? 'In the queue' : 'Round starting');
@@ -102,9 +125,11 @@ function renderBanner() {
 }
 
 function renderLive() {
-  const rows = [...state.snakes]
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 5)
+  const sorted = [...state.snakes].sort((a, b) => b.score - a.score);
+  const shown = compact.matches ? sorted.slice(0, 3) : sorted.slice(0, 5);
+  const mine = sorted.find((s) => s.id === id);
+  if (mine && !shown.includes(mine)) shown.push(mine);
+  const rows = shown
     .map((s) => ({
       label: `${state.crown === s.id ? '👑 ' : ''}${s.name}${s.id === id ? ' (you)' : ''}`,
       value: s.score,
@@ -128,8 +153,19 @@ function renderLive() {
 
 function setCamera(mode) {
   camMode = mode;
+  padAim = null;
+  padSteer = 0;
   view.setMode(mode);
   $('#camera').textContent = mode === 'fp' ? 'View: Chase' : 'View: Board';
+  try { localStorage.setItem(CAMERA_KEY, mode); } catch {}
+  const board = mode === 'board';
+  $('#hint').textContent = touch
+    ? (board ? 'Drag the way you want to go' : 'Hold left or right side to steer')
+    : (board ? 'Arrows / WASD point the way · V camera' : 'A/D or ←/→ to steer · V camera');
+}
+
+function hideHint() {
+  $('#hint').classList.add('gone');
 }
 
 function applyTuneFromForm(event) {
@@ -227,7 +263,7 @@ function applySnapshot(next) {
 function tickSim() {
   const input = currentSteer();
   if (input !== 0 || state.manual[id]) steer(state, id, input);
-  if (input !== 0) $('#hint').hidden = true;
+  if (input !== 0) hideHint();
   syncPlayers(state, players());
   step(state);
   onEvents();
@@ -237,7 +273,7 @@ function tickSim() {
 
 function sendSteer() {
   const value = currentSteer();
-  if (value !== 0) $('#hint').hidden = true;
+  if (value !== 0) hideHint();
   if (!multiplayer || !net) return;
   if (value === lastSentSteer) return;
   lastSentSteer = value;
@@ -273,12 +309,29 @@ input.addEventListener('change', () => {
 });
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
 
-const RULES_KEY = 'snake-rules-seen';
-const touch = matchMedia('(pointer: coarse)').matches;
 $('#rules-steer').textContent = touch
-  ? 'Hold the left or right side of the screen, or drag.'
-  : 'A / D or ← / →. Press V to switch camera.';
-$('#hint').textContent = touch ? 'Hold left or right side to steer' : 'A/D or ←/→ to steer · V camera';
+  ? 'Drag your thumb the way you want to go. In chase view (☰ → View), hold the left or right side to turn.'
+  : 'A / D or ← / → turn left and right. In board view (press V), arrows or WASD point the way you want to go.';
+let savedCam = null;
+try { savedCam = localStorage.getItem(CAMERA_KEY); } catch {}
+setCamera(savedCam === 'fp' || savedCam === 'board' ? savedCam : touch ? 'board' : 'fp');
+
+function placeChrome() {
+  const mobile = compact.matches;
+  if (mobile) $('#hud').append($('#who'), $('#status'));
+  else {
+    $('header').append($('#status'));
+    $('#you').append($('#who'));
+    document.body.classList.remove('menu-open');
+  }
+  renderLive();
+}
+compact.addEventListener('change', placeChrome);
+placeChrome();
+$('#menu-toggle').addEventListener('click', () => document.body.classList.toggle('menu-open'));
+$('#hud').addEventListener('click', (e) => {
+  if (e.target.closest('button') && compact.matches) document.body.classList.remove('menu-open');
+});
 function closeRules() {
   if (!$('#rules').open) return;
   $('#rules').close();
@@ -310,26 +363,60 @@ addEventListener('keydown', (e) => {
   audio.unlock();
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { keys.left = true; e.preventDefault(); }
   if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { keys.right = true; e.preventDefault(); }
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') { keys.up = true; e.preventDefault(); }
+  if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') { keys.down = true; e.preventDefault(); }
   if (e.key === 'v' || e.key === 'V') setCamera(camMode === 'fp' ? 'board' : 'fp');
 });
 addEventListener('keyup', (e) => {
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
   if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') keys.up = false;
+  if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') keys.down = false;
 });
 
-const pad = createSteerPad((v) => { padSteer = v; if (v) $('#hint').hidden = true; });
+const pad = createSteerPad((v) => { padSteer = v; if (v) hideHint(); });
 const board = $('main');
+const stick = { on: false, x: 0, y: 0 };
+function moveStick(x, y) {
+  const dx = x - stick.x;
+  const dy = y - stick.y;
+  const far = Math.hypot(dx, dy) > 14;
+  padAim = far ? Math.atan2(dy, dx) : null;
+  if (far) hideHint();
+  const r = Math.min(36, Math.hypot(dx, dy));
+  const a = Math.atan2(dy, dx);
+  $('#stick').style.setProperty('--kx', `${far ? Math.cos(a) * r : 0}px`);
+  $('#stick').style.setProperty('--ky', `${far ? Math.sin(a) * r : 0}px`);
+}
+function endStick() {
+  stick.on = false;
+  padAim = null;
+  $('#stick').hidden = true;
+}
 addEventListener('pointerdown', (e) => {
-  if ($('#share')?.open || $('#rules')?.open || e.target.closest('button, input, form, label, dialog')) return;
+  if ($('#share')?.open || $('#rules')?.open || e.target.closest('button, input, form, label, dialog, #hud')) return;
+  if (document.body.classList.contains('menu-open')) {
+    document.body.classList.remove('menu-open');
+    return;
+  }
   audio.unlock();
-  if (e.isPrimary) pad.start(e.clientX, e.clientY, innerWidth);
+  if (!e.isPrimary) return;
+  if (camMode === 'board') {
+    Object.assign(stick, { on: true, x: e.clientX, y: e.clientY });
+    const el = $('#stick');
+    el.style.left = `${e.clientX}px`;
+    el.style.top = `${e.clientY}px`;
+    el.hidden = e.pointerType === 'mouse';
+    moveStick(e.clientX, e.clientY);
+  } else pad.start(e.clientX, e.clientY, innerWidth);
 });
 addEventListener('pointermove', (e) => {
-  if ($('#share')?.open) return;
-  if (e.isPrimary) pad.move(e.clientX, innerWidth);
+  if ($('#share')?.open || !e.isPrimary) return;
+  if (stick.on) moveStick(e.clientX, e.clientY);
+  else pad.move(e.clientX, innerWidth);
 });
-addEventListener('pointerup', (e) => { if (e.isPrimary) pad.end(); });
-addEventListener('pointercancel', (e) => { if (e.isPrimary) pad.end(); });
+addEventListener('pointerup', (e) => { if (e.isPrimary) { endStick(); pad.end(); } });
+addEventListener('pointercancel', (e) => { if (e.isPrimary) { endStick(); pad.end(); } });
 addEventListener('contextmenu', (e) => { if (e.target !== input) e.preventDefault(); });
 board.addEventListener('pointerdown', () => input.blur());
 

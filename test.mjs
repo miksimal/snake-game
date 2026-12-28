@@ -261,11 +261,24 @@ function isolate(state) {
   const { state, players, tick } = boot(12);
   players.push({ id: 'b', name: 'B' });
   tick();
-  assert(!state.snakes.some((s) => s.id === 'b'), 'late joiner waits');
+  const late = state.snakes.find((s) => s.id === 'b');
+  assert(late && !late.alive && late.joining, 'late joiner gets a join countdown');
+  assert.equal(late.score, 0);
+  for (let i = 0; i < RESPAWN_TICKS + 1; i++) tick();
+  assert(late.alive && late.shield > 0 && !late.joining, 'late joiner spawns mid-round with a shield');
+  assert(state.events.some((e) => e.type === 'spawn' && e.id === 'b') || late.alive);
   let guard = 0;
   while (state.phase !== 'countdown' && guard++ < ROUND_TICKS + 400) tick();
   while (state.phase === 'countdown') tick();
   assert(state.snakes.some((s) => s.id === 'b'), 'joiner is in the next round');
+}
+
+{
+  const { state, players, tick } = boot(18);
+  for (let i = 0; i < 8; i++) players.push({ id: `p${i}`, name: `P${i}` });
+  tick();
+  assert(state.snakes.length <= 8, 'mid-round joiners never exceed the arena slots');
+  assert(players.every((p) => state.snakes.some((s) => s.id === p.id) || state.snakes.filter((s) => !s.bot).length === 8));
 }
 
 {
@@ -573,7 +586,8 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
 }
 
 {
-  const { state, tick } = boot(17);
+  const { state, players, tick } = boot(17);
+  players.length = 0;
   state.snakes = [];
   tick();
   assert.equal(state.phase, 'over', 'an empty arena ends the round early');
