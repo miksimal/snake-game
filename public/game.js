@@ -222,10 +222,12 @@ function joinLate(state, player) {
     if (!bot) return;
     state.snakes.splice(state.snakes.indexOf(bot), 1);
   }
-  addSnake(state, player);
-  const snake = state.snakes.find((s) => s.id === player.id);
-  if (!snake) return;
+  const used = new Set(state.snakes.map((s) => s.slot));
+  const slot = SLOTS.findIndex((_, i) => !used.has(i));
+  if (slot < 0) return;
+  const snake = makeSnake(player, slot);
   Object.assign(snake, { alive: false, respawn: RESPAWN_TICKS, joining: true, trail: [], segs: [] });
+  state.snakes.push(snake);
 }
 
 export function syncPlayers(state, players) {
