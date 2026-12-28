@@ -415,7 +415,7 @@ function passCrown(state) {
 
 // Rounds always run the full clock; the most points wins.
 function endRoundIfDecided(state) {
-  if (state.timer > 0) return;
+  if (state.timer > 0 && state.snakes.length) return;
   const top = Math.max(0, ...state.snakes.map((s) => s.score));
   const winner = top > 0 ? state.snakes.find((s) => s.id === state.crown) ?? state.snakes.find((s) => s.score === top) : null;
   state.winner = winner ? { id: winner.id, name: winner.name, c: winner.c } : null;

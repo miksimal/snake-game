@@ -572,4 +572,12 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   assert.notEqual(state.winner.id, 'a', 'most points wins, not the last one alive');
 }
 
+{
+  const { state, tick } = boot(17);
+  state.snakes = [];
+  tick();
+  assert.equal(state.phase, 'over', 'an empty arena ends the round early');
+  assert.equal(state.winner, null);
+}
+
 console.log('ok');
