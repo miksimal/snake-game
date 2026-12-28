@@ -1,5 +1,6 @@
 // Silly lines. Picked from the event itself, so every screen shows the same one.
 const KNOTS = ['got in a terrible knot', 'turned into spaghetti', 'snacked on the wrong tail', 'forgot which end was which'];
+const WALLS = ['hugged the wall', 'kissed the fence', 'tried to leave the arena'];
 const BONKS = ['bonked into', 'got noodled by', 'booped the wrong snoot:', 'became lunch for'];
 
 export const SHOWS = ['THE SUPREME NOODLE 👑', 'A NOODLE IN SPAAACE 🚀', 'THE DISCO NOODLE 🌮'];
@@ -7,7 +8,6 @@ export const SHOWS = ['THE SUPREME NOODLE 👑', 'A NOODLE IN SPAAACE 🚀', 'TH
 const TREAT_LINES = {
   1: 'bagged the golden donut 🍩 +5',
   2: 'ate a chilli 🌶️ zoooom',
-  3: 'went spooky 👻 boo',
 };
 
 export const treatLine = (e, myId) => `${e.id === myId ? 'You' : e.name} ${TREAT_LINES[e.kind]}`;
@@ -17,6 +17,7 @@ const pick = (list, seed) => list[[...seed].reduce((n, ch) => n + ch.charCodeAt(
 export function crashLine(e, myId, myName, tick) {
   const who = e.id === myId ? 'You' : e.name;
   const seed = `${e.name}${tick}`;
+  if (e.wall) return `${who} ${pick(WALLS, seed)}`;
   if (!e.by) return `${who} ${pick(KNOTS, seed)}`;
   return `${who} ${pick(BONKS, seed)} ${e.by === myName ? 'you' : e.by}`;
 }

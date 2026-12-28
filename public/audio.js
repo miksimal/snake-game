@@ -81,8 +81,6 @@ export function createAudio() {
         tone(880, 0.22, 'sine', 0.1, 1320);
       } else if (kind === 2) {
         tone(220, 0.2, 'sawtooth', 0.12, 520);
-      } else if (kind === 3) {
-        tone(420, 0.25, 'sine', 0.12, 180);
       } else {
         tone(540, 0.1, 'triangle', 0.12, 760);
       }

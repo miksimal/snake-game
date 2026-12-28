@@ -146,7 +146,8 @@ function compactSnake(s) {
     score: s.score,
     alive: s.alive,
     fast: s.fast,
-    ghost: s.ghost,
+    shield: s.shield,
+    respawn: s.respawn,
   };
 }
 

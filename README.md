@@ -9,7 +9,8 @@ Continuous 60 Hz snake racing in a walled neon stadium. Play solo against bots, 
 - Steer with `A`/`D` or `←`/`→`. On a phone, drag left/right or hold either side of the screen.
 - `V` or the **View** button toggles first-person chase and the classic board overview.
 - **Invite** opens a QR code and share link for the current room. **New room** makes a fresh share code.
-- Treats: 🍩 golden donut (+5), 🌶️ chilli (speed boost), 👻 ghost (phase through snakes). Regular snacks are +1.
+- Snacks: 🍎 +1, 🍩 golden donut +5, 🌶️ chilli speed boost.
+- Crash into a wall or snake and you respawn 2s later with a short shield, keeping your points. Most points when the 60s clock runs out wins.
 - Crash into a wall or another snake and you burst into snacks. The living leader wears the crown.
 - Open **Tuning** to dial camera feel. In solo mode you can also change turn speed, base speed, and chilli boost.
 

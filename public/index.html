@@ -21,6 +21,7 @@
     <canvas id="labels"></canvas>
     <canvas id="minimap" width="168" height="168" aria-label="Arena radar"></canvas>
     <div id="speedlines" hidden></div>
+    <div id="danger"></div>
     <div id="feed" aria-live="polite"></div>
     <div id="clock"></div>
     <div id="banner" hidden><strong></strong><span></span></div>
@@ -30,6 +31,7 @@
       <button id="tune-toggle" type="button">Tuning</button>
       <button id="invite" type="button">Invite</button>
       <button id="new-room" type="button">New room</button>
+      <button id="help" type="button" aria-label="How to play">?</button>
     </div>
     <div id="hint">A/D or ←/→ to steer · V camera · drag to turn</div>
     <form id="tune" hidden>
@@ -48,6 +50,16 @@
       <p id="who"><label>Name <input id="name" maxlength="14" autocomplete="nickname" enterkeyhint="done"></label></p>
     </div>
   </section>
+  <dialog id="rules">
+    <h2>How to play</h2>
+    <dl>
+      <dt>🕹️ Steer</dt><dd id="rules-steer">A / D or ← / →.</dd>
+      <dt>🍎 Eat</dt><dd>🍎 +1 · 🍩 +5 · 🌶️ speed boost. Eating makes you longer.</dd>
+      <dt>💥 Don't crash</dt><dd>Walls and snake bodies knock you out. You're back in 2 seconds and keep your points. If another snake crashes into your body, you get +5.</dd>
+      <dt>👑 Win</dt><dd>Most points when the clock runs out.</dd>
+    </dl>
+    <button id="rules-go" type="button">Let's go</button>
+  </dialog>
   <dialog id="share">
     <h2>Scan to join</h2>
     <canvas id="qr" aria-label="QR code for this arena"></canvas>
