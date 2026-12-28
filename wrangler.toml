@@ -1,9 +1,7 @@
 name = "snake-arena"
-main = "src/index.js"
+main = "worker/src/index.js"
 compatibility_date = "2024-12-30"
 
-# Frontend files live in worker/public so Workers Builds can keep
-# Root directory: /worker and deploy with no extra build command.
 [assets]
 directory = "./public"
 binding = "ASSETS"
