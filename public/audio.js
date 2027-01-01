@@ -47,19 +47,20 @@ export function createAudio() {
     if (master) master.gain.setTargetAtTime(muted ? 0 : 0.22, ctx.currentTime, 0.03);
   }
 
-  function tone(freq, dur, type, gain, slide) {
+  function tone(freq, dur, type, gain, slide, delay = 0) {
     if (!ctx || muted) return;
+    const start = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-    if (slide) osc.frequency.exponentialRampToValueAtTime(slide, ctx.currentTime + dur);
-    g.gain.setValueAtTime(gain, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
+    osc.frequency.setValueAtTime(freq, start);
+    if (slide) osc.frequency.exponentialRampToValueAtTime(slide, start + dur);
+    g.gain.setValueAtTime(gain, start);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
     osc.connect(g);
     g.connect(master);
-    osc.start();
-    osc.stop(ctx.currentTime + dur + 0.02);
+    osc.start(start);
+    osc.stop(start + dur + 0.02);
   }
 
   return {
@@ -88,6 +89,18 @@ export function createAudio() {
     crash() {
       tone(140, 0.35, 'sawtooth', 0.2, 40);
       tone(90, 0.4, 'square', 0.08, 30);
+    },
+    trainWarn() {
+      tone(659.25, 0.3, 'sine', 0.11);
+      tone(880, 0.34, 'triangle', 0.09, null, 0.17);
+      tone(987.77, 0.38, 'sine', 0.1, null, 0.34);
+    },
+    trainPass() {
+      tone(185, 0.68, 'triangle', 0.17, 54);
+      tone(332, 0.84, 'sawtooth', 0.055, 94, 0.15);
+    },
+    trainCut() {
+      tone(1320, 0.18, 'triangle', 0.14, 235);
     },
   };
 }

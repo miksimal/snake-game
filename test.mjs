@@ -4,6 +4,10 @@ import {
   createState, syncPlayers, step, steer, SIZE, COUNTDOWN_TICKS, ROUND_TICKS,
   DONUT, CHILLI, CONST, DT, DEFAULT_TUNING, RESPAWN_TICKS, SHIELD_TICKS,
 } from './public/game.js';
+import {
+  TRAIN_FIRST_TICKS, TRAIN_INTERVAL_TICKS, TRAIN_WARN_TICKS, TRAIN_LEN,
+  SLIPSTREAM_MULT, SLIPSTREAM_TICKS,
+} from './public/tokyo.js';
 
 function mulberry32(a) {
   return function rand() {
@@ -592,6 +596,95 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   tick();
   assert.equal(state.phase, 'over', 'an empty arena ends the round early');
   assert.equal(state.winner, null);
+}
+
+{
+  const { state, tick } = boot(18);
+  const warnings = [];
+  const phases = [];
+  let phase = state.train.phase;
+  assert.equal(phase, 'idle');
+  for (let i = 1; i <= TRAIN_FIRST_TICKS + TRAIN_INTERVAL_TICKS; i++) {
+    tick();
+    if (state.train.phase !== phase) phases.push([phase = state.train.phase, i]);
+    for (const e of state.events) if (e.type === 'train_warn') warnings.push([i, e.dir, e.y]);
+  }
+  assert.deepEqual(phases.map(([name]) => name), ['telegraph', 'passing', 'idle', 'telegraph']);
+  assert.equal(phases[1][1] - phases[0][1], TRAIN_WARN_TICKS);
+  assert.deepEqual(warnings, [
+    [TRAIN_FIRST_TICKS, 1, SIZE / 2], [TRAIN_FIRST_TICKS + TRAIN_INTERVAL_TICKS, -1, SIZE / 2],
+  ]);
+  assert.equal(state.train.x, SIZE + TRAIN_LEN);
+  state.timer = 1;
+  tick();
+  state.timer = 1;
+  tick();
+  assert.equal(state.train.phase, 'idle');
+  assert.equal(state.train.timer, TRAIN_FIRST_TICKS);
+}
+
+function prepTrainSnake(x, y, heading, dir = 1) {
+  const setup = boot(19);
+  const { state } = setup;
+  const me = state.snakes.find((s) => s.id === 'a');
+  state.snakes = [me];
+  Object.assign(me, {
+    x, y, heading,
+    trail: Array.from({ length: 16 }, (_, i) => [
+      x - Math.cos(heading) * (16 - i) / 2,
+      y - Math.sin(heading) * (16 - i) / 2,
+    ]),
+  });
+  state.food = Array.from({ length: 10 }, () => ({ x: 26, y: 26, kind: 0 }));
+  Object.assign(state.train, { phase: 'passing', x: x + 2 * dir, dir, timer: 30 });
+  steer(state, 'a', 0);
+  return { ...setup, me };
+}
+
+{
+  const { state, me, tick } = prepTrainSnake(10, 13.2, -Math.PI / 2);
+  const length = me.length;
+  tick();
+  const cut = state.events.find((e) => e.type === 'train_cut');
+  assert(me.alive && me.length < length);
+  assert.equal(me.segs.length, me.length);
+  assert.equal(me.b, me.segs);
+  assert.deepEqual(me.trail[0], me.segs.at(-1));
+  assert.equal(cut.id, me.id);
+  assert.equal(cut.cut, length - me.length);
+  const apples = state.food.slice(10);
+  assert.equal(apples.length, cut.cut);
+  assert.deepEqual(apples[0], { x: cut.x, y: cut.y, kind: 0 });
+  assert(apples.every((f) => f.kind === 0 && Math.abs(f.x - 10) < 0.001));
+}
+
+{
+  const { state, me, tick } = prepTrainSnake(10, 15, 0);
+  me.shield = 5;
+  tick();
+  assert(me.alive, 'spawn shield blocks the train');
+  assert.equal(me.length, CONST.START_LEN);
+  me.shield = 0;
+  tick();
+  assert(!me.alive, 'a direct hit kills the snake');
+  assert(state.events.some((e) => e.type === 'death' && e.hazard === 'train' && e.wall));
+}
+
+{
+  const { state, me, tick } = prepTrainSnake(18, 17, Math.PI, -1);
+  tick();
+  assert.equal(me.slipstream, SLIPSTREAM_TICKS);
+  assert.equal(me.speed, DEFAULT_TUNING.baseSpeed * SLIPSTREAM_MULT);
+  state.train.phase = 'idle';
+  tick();
+  assert.equal(me.slipstream, SLIPSTREAM_TICKS - 1);
+  me.slipstream = 1;
+  tick();
+  assert.equal(me.speed, DEFAULT_TUNING.baseSpeed);
+
+  const wrongWay = prepTrainSnake(18, 17, 0, -1);
+  wrongWay.tick();
+  assert.equal(wrongWay.me.slipstream, 0);
 }
 
 console.log('ok');

@@ -1,5 +1,10 @@
 // Pure continuous snake simulation. No browser or network APIs, so the same
 // module can later run inside a Cloudflare Durable Object.
+import {
+  advanceTrain, alongsideTrain, createTrain, hitsTrain,
+  SLIPSTREAM_MULT, SLIPSTREAM_TICKS, TRAIN_FOOD_CAP, TRAIN_HALF_WIDTH, TRAIN_SPEED,
+} from './tokyo.js';
+
 export const SIZE = 30;
 export const TICK_HZ = 60;
 export const DT = 1 / TICK_HZ;
@@ -76,13 +81,14 @@ export const createState = () => ({
   events: [],
   manual: {},
   tuning: createTuning(),
+  train: createTrain(SIZE),
 });
 
 function headingVec(h) {
   return [Math.cos(h), Math.sin(h)];
 }
 
-function sampleBody(snake) {
+function sampleBody(snake, trim = false) {
   const need = Math.max(2, snake.length);
   const segs = [[snake.x, snake.y]];
   let remaining = SEG_SPACE;
@@ -98,6 +104,9 @@ function sampleBody(snake) {
       px += dx * t;
       py += dy * t;
       segs.push([px, py]);
+      if (trim && segs.length === need) {
+        snake.trail.splice(0, i + 1, [px, py]);
+      }
       dx = tx - px;
       dy = ty - py;
       dist = Math.hypot(dx, dy);
@@ -137,6 +146,7 @@ function makeSnake(info, slot) {
     score: 0,
     alive: true,
     fast: 0,
+    slipstream: 0,
     shield: 0,
     respawn: 0,
     joining: false,
@@ -178,7 +188,8 @@ function respawn(state, snake, rand) {
   }
   const heading = Math.atan2(SIZE / 2 - best.y, SIZE / 2 - best.x);
   Object.assign(snake, {
-    alive: true, length: START_LEN, grow: 0, steer: 0, fast: 0, shield: SHIELD_TICKS, respawn: 0, joining: false,
+    alive: true, length: START_LEN, grow: 0, steer: 0, fast: 0, slipstream: 0,
+    shield: SHIELD_TICKS, respawn: 0, joining: false,
   });
   placeSnake(snake, best.x, best.y, heading);
   state.events.push({ type: 'spawn', id: snake.id, name: snake.name, x: snake.x, y: snake.y });
@@ -267,7 +278,8 @@ export function turn(state, id, value) {
 }
 
 function currentSpeed(snake, tuning) {
-  return tuning.baseSpeed * (snake.fast > 0 ? tuning.chilliMult : 1);
+  const normal = snake.fast > 0 ? tuning.chilliMult : 1;
+  return tuning.baseSpeed * (snake.slipstream > 0 ? Math.max(normal, SLIPSTREAM_MULT) : normal);
 }
 
 function currentTurn(snake, tuning) {
@@ -304,6 +316,8 @@ function wallGap(x, y) {
 
 function feelerScore(state, snake, heading, look) {
   let score = 0;
+  const train = state.train;
+  const speed = currentSpeed(snake, state.tuning || DEFAULT_TUNING);
   for (let d = 0.45; d <= look; d += 0.45) {
     const x = snake.x + Math.cos(heading) * d;
     const y = snake.y + Math.sin(heading) * d;
@@ -313,6 +327,14 @@ function feelerScore(state, snake, heading, look) {
       break;
     }
     if (gap < 3.1) score -= (3.1 - gap) * 2.1;
+    if (snake.shield <= 0) {
+      const nose = train.x + train.dir * TRAIN_SPEED * d / Math.max(speed, 0.01);
+      if ((train.phase === 'telegraph' && Math.abs(y - train.y) < TRAIN_HALF_WIDTH)
+        || (train.phase === 'passing' && hitsTrain(train, x, y, nose))) {
+        score -= 24 / d;
+        break;
+      }
+    }
     for (const other of state.snakes) {
       if (!other.alive) continue;
       if (other.shield > 0 && other !== snake) continue;
@@ -405,10 +427,11 @@ function burst(state, snake) {
   });
 }
 
-function kill(state, snake, killer, wall = false) {
+function kill(state, snake, killer, wall = false, hazard = null) {
   snake.alive = false;
   snake.respawn = RESPAWN_TICKS;
   snake.fast = 0;
+  snake.slipstream = 0;
   snake.shield = 0;
   if (killer && killer !== snake) killer.score += KILL_POINTS;
   state.events.push({
@@ -421,7 +444,22 @@ function kill(state, snake, killer, wall = false) {
     x: snake.x,
     y: snake.y,
     wall: !killer,
+    ...(hazard ? { hazard } : {}),
   });
+}
+
+function cutTail(state, snake, index) {
+  const cutIdx = Math.max(2, index);
+  const severed = snake.segs.slice(cutIdx);
+  if (!severed.length) return;
+  for (const [x, y] of severed) {
+    if (state.food.length >= TRAIN_FOOD_CAP) break;
+    state.food.push({ x, y, kind: 0 });
+  }
+  snake.length = cutIdx;
+  sampleBody(snake, true);
+  const [x, y] = severed[0];
+  state.events.push({ type: 'train_cut', id: snake.id, name: snake.name, cut: severed.length, x, y });
 }
 
 function passCrown(state) {
@@ -463,6 +501,7 @@ export function step(state, rand = Math.random) {
         crown: null,
         snakes: [],
         food: [],
+        train: createTrain(SIZE),
       });
     }
     return;
@@ -470,6 +509,9 @@ export function step(state, rand = Math.random) {
 
   state.timer--;
   const live = [];
+  // Rooms persisted before this map was added may have no train yet.
+  const train = state.train ??= createTrain(SIZE);
+  advanceTrain(train, SIZE, DT, state.events);
 
   for (const s of state.snakes) {
     if (!s.alive && s.respawn > 0 && --s.respawn === 0) respawn(state, s, rand);
@@ -478,7 +520,11 @@ export function step(state, rand = Math.random) {
   for (const s of state.snakes) {
     if (!s.alive) continue;
     if (s.fast > 0) s.fast--;
+    if (s.slipstream > 0) s.slipstream--;
     if (s.shield > 0) s.shield--;
+    if (train.phase === 'passing' && alongsideTrain(train, s.x, s.y, s.heading)) {
+      s.slipstream = SLIPSTREAM_TICKS;
+    }
     if (s.bot || !state.manual[s.id]) botSteer(state, s, rand);
     const turnRate = currentTurn(s, tuning);
     // Left steer is negative. In chase view, decreasing heading turns left.
@@ -497,10 +543,29 @@ export function step(state, rand = Math.random) {
     live.push(s);
   }
 
-  for (const s of live) eat(state, s);
-
   const dead = [];
+  const trainHits = new Set();
+  if (train.phase === 'passing') {
+    for (const s of live) {
+      if (s.shield <= 0 && hitsTrain(train, s.x, s.y)) {
+        trainHits.add(s);
+        dead.push([s, null, true, 'train']);
+      }
+    }
+  }
   for (const s of live) {
+    if (!trainHits.has(s)) eat(state, s);
+  }
+  if (train.phase === 'passing') {
+    for (const s of live) {
+      if (s.shield > 0 || trainHits.has(s)) continue;
+      const hit = s.segs.findIndex(([x, y], i) => i > 0 && hitsTrain(train, x, y));
+      if (hit > 0) cutTail(state, s, hit);
+    }
+  }
+
+  for (const s of live) {
+    if (trainHits.has(s)) continue;
     if (hitsWall(s.x, s.y)) {
       dead.push([s, null, true]);
       continue;
@@ -508,7 +573,7 @@ export function step(state, rand = Math.random) {
     if (s.shield > 0) continue;
     let killer = null;
     for (const other of state.snakes) {
-      if (!other.alive) continue;
+      if (!other.alive || trainHits.has(other)) continue;
       if (other.shield > 0 && other !== s) continue;
       if (hitsBody(s.x, s.y, other, other === s)) {
         killer = other;
@@ -518,7 +583,7 @@ export function step(state, rand = Math.random) {
     if (killer) dead.push([s, killer]);
   }
 
-  for (const [s, killer, wall] of dead) kill(state, s, killer, wall);
+  for (const [s, killer, wall, hazard] of dead) kill(state, s, killer, wall, hazard);
   for (const [s] of dead) {
     burst(state, s);
     s.segs = [];

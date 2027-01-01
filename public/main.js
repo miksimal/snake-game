@@ -4,7 +4,7 @@ import {
 } from './game.js';
 import { createSteerPad } from './swipe.js';
 import { createAudio } from './audio.js';
-import { crashLine, treatLine, SHOWS } from './words.js';
+import { crashLine, trainLine, treatLine, SHOWS } from './words.js';
 import { MULTIPLAYER_URL } from './config.js';
 import { connectRoom, playerSession, roomLink, roomSlug, serverUrl, workerReachable } from './net.js';
 
@@ -71,7 +71,9 @@ function currentSteer() {
 
 function announce(e) {
   const li = document.createElement('div');
-  li.textContent = e.type === 'power' ? treatLine(e, id) : crashLine(e, id, name, String(state.tick));
+  li.textContent = e.type === 'power'
+    ? treatLine(e, id)
+    : trainLine(e, id) ?? crashLine(e, id, name, String(state.tick));
   $('#feed').prepend(li);
   while ($('#feed').children.length > 3) $('#feed').lastChild.remove();
   setTimeout(() => li.remove(), 3500);
@@ -131,7 +133,7 @@ function renderLive() {
   if (mine && !shown.includes(mine)) shown.push(mine);
   const rows = shown
     .map((s) => ({
-      label: `${state.crown === s.id ? '👑 ' : ''}${s.name}${s.id === id ? ' (you)' : ''}`,
+      label: `${state.crown === s.id ? '👑 ' : ''}${s.name}${s.id === id ? ' (you)' : ''}${s.slipstream > 0 ? ' 💨' : ''}`,
       value: s.score,
       color: COLORS[s.c % 8],
       me: s.id === id,
@@ -202,6 +204,13 @@ function onEvents() {
       if (e.type === 'power') announce(e);
       if (e.id === id) audio.pickup(e.kind);
     }
+    if (e.type === 'train_warn' || e.type === 'train_cut') announce(e);
+    if (e.type === 'train_warn') audio.trainWarn();
+    if (e.type === 'train_pass') audio.trainPass();
+    if (e.type === 'train_cut') {
+      audio.trainCut();
+      view.trainCut(e.x, e.y);
+    }
     if (e.type === 'death') {
       announce(e);
       if (e.id === id) {
@@ -215,9 +224,10 @@ function onEvents() {
       }
     }
   }
-  audio.hum(me?.alive ? me.speed : 0, !!(me?.alive && me.fast > 0));
+  const boosting = !!(me?.alive && (me.fast > 0 || me.slipstream > 0));
+  audio.hum(me?.alive ? me.speed : 0, boosting);
   warnWall();
-  $('#speedlines').hidden = !(me?.alive && me.fast > 0 && camMode === 'fp');
+  $('#speedlines').hidden = !(boosting && camMode === 'fp');
 }
 
 function buzz(ms) {
@@ -235,9 +245,12 @@ function warnWall() {
 function applySnapshot(next) {
   const snap = {
     ...next,
-    snakes: (next.snakes || []).map((s) => ({ ...s, segs: (s.segs || []).map((p) => [p[0], p[1]]) })),
+    snakes: (next.snakes || []).map((s) => ({
+      ...s, slipstream: s.slipstream ?? 0, segs: (s.segs || []).map((p) => [p[0], p[1]]),
+    })),
     food: (next.food || []).map((f) => ({ ...f })),
     events: next.events || [],
+    train: next.train ? { ...next.train } : null,
   };
   Object.assign(state, snap);
   snapAt = performance.now();
