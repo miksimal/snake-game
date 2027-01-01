@@ -328,11 +328,14 @@ function feelerScore(state, snake, heading, look) {
     }
     if (gap < 3.1) score -= (3.1 - gap) * 2.1;
     if (snake.shield <= 0) {
-      const nose = train.x + train.dir * TRAIN_SPEED * d / Math.max(speed, 0.01);
-      if ((train.phase === 'telegraph' && Math.abs(y - train.y) < TRAIN_HALF_WIDTH)
-        || (train.phase === 'passing' && hitsTrain(train, x, y, nose))) {
-        score -= 24 / d;
-        break;
+      if (train.phase === 'telegraph') {
+        score -= Math.max(0, TRAIN_HALF_WIDTH - Math.abs(y - train.y)) * 4;
+      } else if (train.phase === 'passing') {
+        const nose = train.x + train.dir * TRAIN_SPEED * d / Math.max(speed, 0.01);
+        if (hitsTrain(train, x, y, nose)) {
+          score -= 24 / d;
+          break;
+        }
       }
     }
     for (const other of state.snakes) {

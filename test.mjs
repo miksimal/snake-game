@@ -642,6 +642,27 @@ function prepTrainSnake(x, y, heading, dir = 1) {
 }
 
 {
+  const { state, me, tick } = prepTrainSnake(10, 15, 0);
+  me.bot = true;
+  state.train.phase = 'telegraph';
+  state.food.forEach((f) => { f.y = 15; });
+  tick();
+  assert(Math.abs(me.steer) > 0.5, 'a bot steers off the track even when food is straight ahead');
+}
+
+{
+  const { state, tick } = boot(22);
+  const [me, rival] = state.snakes;
+  state.snakes = [me, rival];
+  state.train.phase = 'telegraph';
+  Object.assign(me, { x: 10, y: 15, heading: 0, trail: [], segs: [[10, 15]] });
+  Object.assign(rival, { x: 10.8, y: 13.9, heading: 0, trail: [], segs: [[10.8, 13.9]] });
+  state.food = Array.from({ length: 10 }, () => ({ x: 26, y: 13, kind: 0 }));
+  tick();
+  assert(me.steer > 0.5, 'a bot on the warned track steers away from a rival blocking its exit');
+}
+
+{
   const { state, me, tick } = prepTrainSnake(10, 13.2, -Math.PI / 2);
   const length = me.length;
   tick();
