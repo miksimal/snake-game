@@ -6,53 +6,42 @@ Continuous 60 Hz snake racing in a walled neon stadium. Play solo against bots, 
 
 ## How to play
 
-- Steer with `A`/`D` or `←`/`→`. On a phone, drag left/right or hold either side of the screen.
-- `V` or the **View** button toggles first-person chase and the classic board overview.
-- **Invite** opens a QR code and share link for the current room. **New room** makes a fresh share code.
-- Snacks: 🍎 +1, 🍩 golden donut +5, 🌶️ chilli speed boost.
-- Crash into a wall or snake and you respawn 2s later with a short shield, keeping your points. Most points when the 60s clock runs out wins.
-- Crash into a wall or another snake and you burst into snacks. The living leader wears the crown.
-- Open **Tuning** to dial camera feel. In solo mode you can also change turn speed, base speed, and chilli boost.
+- **Chase:** Turn left or right with `A`/`D` or `←`/`→`. On touch, hold either side or drag horizontally.
+- **Board:** Aim with WASD, the arrow keys, or a drag in any direction. This is the default on touch devices unless you've saved a view. Switch views with `V` or **View**.
+- **Invite** opens the current room's share link and a QR code (when the CDN is reachable). **New room** opens a random `?room=` code; the default room is `main`. Both links drop `?solo=1`.
+- **Snacks:** 🍎 +1, 🍩 golden donut +5, 🌶️ chilli +1 and about 4 seconds of speed boost. Eating makes you longer.
+- **Crashes:** Hit a wall or a snake (including your own body) and you burst into snacks. If you hit another snake's body, it gets +5. You respawn after 2 seconds with a brief shield against body collisions and keep your points.
+- **Winning:** The score leader wears the crown, even while out. Most points when the 60-second clock ends wins; if nobody scores, there's no winner.
+- **Tuning** adjusts the chase camera. In solo mode you can also change turn speed, base speed, and chilli boost.
 
-The page talks to the Worker on the same origin. Add `?solo=1` to force local solo-vs-bots. If the Worker is offline or unreachable, the page falls back to solo play. `?server=wss://...` still overrides the WebSocket URL.
+Multiplayer rooms seat up to 6 humans; extras queue. A disconnect holds your seat for 4 seconds while the client tries to reconnect.
 
-## Architecture
+Use `?solo=1` to force solo against bots. At startup, the game also falls back to solo if `/health` fails or no room state arrives within 4 seconds of starting the WebSocket connection. After joining, a dropped connection triggers retries instead.
 
-`public/game.js` is a pure simulation: fixed `dt = 1/60`, continuous heading, trail-sampled bodies, circle collisions, and whisker-steering bots. The same module runs in the browser for solo play and inside `ArenaRoom` for multiplayer.
-
-The `snake-arena` Worker serves the static frontend with Workers Static Assets and hosts the multiplayer Durable Object. `/health` and `/ws/:room` run on the Worker; every other matching file is served as a static asset.
-
-The Worker ticks a room at 60 Hz only while a human is connected or still inside the 4-second reconnect grace window. Clients receive snapshots at 20 Hz, with pickup and crash events preserved between broadcasts.
-
-| File | Job |
-|---|---|
-| `public/game.js` | Continuous rules: movement, steering, walls, treats, bots |
-| `public/` | Static frontend served by Workers Static Assets |
-| `public/_headers` | Sets `Content-Type` on static asset responses; not served as a public file |
-| `worker/` | Cloudflare Worker + SQLite Durable Object rooms |
-| `wrangler.toml` | Worker entry, static assets, Durable Object bindings, and Preview bindings |
-| `public/net.js` | WebSocket client, reconnect, solo fallback helpers |
-| `public/render.js`, `party.js`, `emoji.js` | 3D stadium, cameras, radar, winner shows |
-| `public/main.js`, `swipe.js`, `audio.js` | Local or networked loop, steer pad, sound |
-
-## Deploy
-
-Cloudflare Workers Builds deploys `snake-arena` from this repo:
-
-- Root directory: `/`
-- Build command: none
-- Deploy command: `npx wrangler deploy`
-
-Root `wrangler.toml` points `main` at `worker/src/index.js` and serves `[assets]` from `public/`. Preview builds also run from the repo root, so they need that same root directory. Preview deployments use the `[previews]` Durable Object binding, serve the same static frontend, and connect to their own Preview Worker.
-
-To deploy by hand: `npx wrangler login && npx wrangler deploy`.
+`?server=<url>` overrides the same-origin Worker base URL for `/health` and `/ws/:room`; `?solo=1` takes precedence. The Worker accepts browser requests from its own origin or HTTP `localhost` and `127.0.0.1`.
 
 ## Run it
 
-From the repo root:
+Wrangler requires Node.js ≥22.19.0. From the repo root:
 
 ```sh
-npx wrangler dev
+npm ci && npm run dev
 ```
 
-Then open the printed local URL. The page uses that origin for `/health` and `/ws/:room`. Tests: `node test.mjs`.
+Open the printed URL. No environment variables or Supabase setup are needed. The browser loads Three.js from jsDelivr, even in solo mode.
+
+Tests: `node test.mjs` (no npm install needed).
+
+## Architecture
+
+- `public/game.js`: shared 60 Hz simulation for browser solo and the multiplayer `ArenaRoom`.
+- `public/`: frontend served by the `snake-arena` Worker through Workers Static Assets.
+- `worker/src/index.js` and `worker/src/arena.js`: route `/health` and `/ws/:room` and run SQLite-backed Durable Object rooms.
+- `worker/room.js`: seats, reconnects, and room state. Rooms tick at 60 Hz while a human is connected or in the reconnect window and send snapshots at 20 Hz, batching events between broadcasts.
+- `wrangler.toml`: Worker entry, static assets, and Durable Object bindings.
+
+## Deploy
+
+Cloudflare Workers Builds: root directory `/`, no build command, deploy command `npx wrangler deploy`. Previews use the same root and the `[previews]` Durable Object binding; the frontend connects to its own Preview Worker.
+
+Manual deploy after installing dependencies: `npx wrangler login && npm run deploy`.
