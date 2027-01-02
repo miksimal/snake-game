@@ -9,8 +9,8 @@ Continuous 60 Hz snake racing in a walled neon stadium. Play solo against bots, 
 - **Chase:** Turn left or right with `A`/`D` or `←`/`→`. On touch, hold either side or drag horizontally.
 - **Board:** Aim with WASD, the arrow keys, or a drag in any direction. This is the default on touch devices unless you've saved a view. Switch views with `V` or **View**.
 - **Invite** opens the current room's share link and a QR code (when the CDN is reachable). **New room** opens a random `?room=` code; the default room is `main`. Both links drop `?solo=1`.
-- **Snacks:** 🍎 +1, 🍩 golden donut +5, 🌶️ chilli +1 and about 4 seconds of speed boost. Eating makes you longer.
-- **Crashes:** Hit a wall or a snake (including your own body) and you burst into snacks. If you hit another snake's body, it gets +5. You respawn after 2 seconds with a brief shield against body collisions and keep your points.
+- **Snacks:** 🍎 +1, 🍩 golden donut +5, 🌶️ chilli +1 and about 4 seconds of speed boost. Eating makes you longer. At 15 seconds left, the Golden Rush beacon marks where a +10 Crown Donut drops after a 3-second countdown.
+- **Crashes:** Hit a wall or a snake (including your own body) and you burst into snacks. If you hit another snake's body, it gets +5, or +10 if you wear the crown. You respawn after 2 seconds with a brief shield against body collisions and keep your points.
 - **Winning:** The score leader wears the crown, even while out. Most points when the 60-second clock ends wins; if nobody scores, there's no winner.
 - **Tuning** adjusts the chase camera. In solo mode you can also change turn speed, base speed, and chilli boost.
 

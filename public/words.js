@@ -8,6 +8,7 @@ export const SHOWS = ['THE SUPREME NOODLE 👑', 'A NOODLE IN SPAAACE 🚀', 'TH
 const TREAT_LINES = {
   1: 'bagged the golden donut 🍩 +5',
   2: 'ate a chilli 🌶️ zoooom',
+  3: 'bagged the CROWN DONUT 👑🍩 +10!',
 };
 
 export const treatLine = (e, myId) => `${e.id === myId ? 'You' : e.name} ${TREAT_LINES[e.kind]}`;
@@ -24,6 +25,7 @@ const pick = (list, seed) => list[[...seed].reduce((n, ch) => n + ch.charCodeAt(
 export function crashLine(e, myId, myName, tick) {
   const who = e.id === myId ? 'You' : e.name;
   const seed = `${e.name}${tick}`;
+  if (e.bounty && e.by) return `${who} lost the crown to ${e.by === myName ? 'you' : e.by} 👑 +10!`;
   if (e.wall) return `${who} ${pick(WALLS, seed)}`;
   if (!e.by) return `${who} ${pick(KNOTS, seed)}`;
   return `${who} ${pick(BONKS, seed)} ${e.by === myName ? 'you' : e.by}`;

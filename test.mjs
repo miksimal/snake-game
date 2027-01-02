@@ -3,11 +3,13 @@ import assert from 'node:assert';
 import {
   createState, syncPlayers, step, steer, SIZE, COUNTDOWN_TICKS, ROUND_TICKS,
   DONUT, CHILLI, CONST, DT, DEFAULT_TUNING, RESPAWN_TICKS, SHIELD_TICKS,
+  CROWN_DONUT, GOLDEN_RUSH_TICKS, GOLDEN_RUSH_TELEGRAPH_TICKS,
 } from './public/game.js';
 import {
   TRAIN_FIRST_TICKS, TRAIN_INTERVAL_TICKS, TRAIN_WARN_TICKS, TRAIN_LEN,
   SLIPSTREAM_MULT, SLIPSTREAM_TICKS,
 } from './public/tokyo.js';
+import { crashLine, treatLine } from './public/words.js';
 
 function mulberry32(a) {
   return function rand() {
@@ -278,6 +280,87 @@ function isolate(state) {
 }
 
 {
+  const { state, tick } = boot(37);
+  assert.equal(state.goldenRush, null, 'no Golden Rush at the start of a round');
+  for (const s of state.snakes) Object.assign(s, { alive: false, respawn: 0, segs: [] });
+  state.timer = GOLDEN_RUSH_TICKS + 2;
+  tick();
+  assert.equal(state.goldenRush, null, 'no telegraph before the last 15 seconds');
+  tick();
+  assert.equal(state.timer, 15 / DT);
+  const { x, y } = state.goldenRush;
+  assert.deepEqual(state.goldenRush, {
+    x, y, phase: 'telegraph', ticksLeft: GOLDEN_RUSH_TELEGRAPH_TICKS, totalTicks: GOLDEN_RUSH_TELEGRAPH_TICKS,
+  });
+  assert.deepEqual(state.events, [{ type: 'golden_rush', phase: 'telegraph', x, y }]);
+  for (let i = GOLDEN_RUSH_TELEGRAPH_TICKS - 1; i > 0; i--) {
+    tick();
+    assert.equal(state.goldenRush.ticksLeft, i);
+    assert(!state.food.some((f) => f.kind === CROWN_DONUT), 'telegraph is not edible');
+  }
+  tick();
+  assert.equal(state.timer, 12 / DT);
+  assert.deepEqual(state.goldenRush, { x, y, phase: 'active', ticksLeft: 0, totalTicks: GOLDEN_RUSH_TELEGRAPH_TICKS });
+  assert.deepEqual(state.food.filter((f) => f.kind === CROWN_DONUT), [{ x, y, kind: CROWN_DONUT }]);
+  assert.deepEqual(state.events, [{ type: 'golden_rush', phase: 'active', x, y }]);
+
+  const me = state.snakes.find((s) => s.id === 'a');
+  Object.assign(me, { alive: true, x: x - 0.5, y, heading: 0, grow: 0, trail: [[x - 0.5, y]] });
+  steer(state, me.id, 0);
+  const before = me.score;
+  tick();
+  assert.equal(me.score, before + 10);
+  assert.equal(me.grow, 3);
+  assert.equal(state.goldenRush.phase, 'claimed');
+  assert.equal(state.goldenRush.claimedBy, me.id);
+  const pickup = state.events.find((e) => e.kind === CROWN_DONUT);
+  assert.deepEqual(pickup, { type: 'power', id: me.id, name: me.name, kind: CROWN_DONUT, x, y, points: 10 });
+  assert.equal(treatLine(pickup, me.id), 'You bagged the CROWN DONUT 👑🍩 +10!');
+  tick();
+  assert.equal(me.score, before + 10, 'a Crown Donut can only be claimed once');
+  assert(!state.food.some((f) => f.kind === CROWN_DONUT));
+
+  state.timer = 1;
+  tick();
+  assert.equal(state.phase, 'over');
+  state.timer = 1;
+  tick();
+  assert.equal(state.phase, 'countdown');
+  assert.equal(state.goldenRush, null, 'round reset clears the rush');
+}
+
+for (const collision of ['crowned cutoff', 'ordinary cutoff', 'crowned wall crash']) {
+  const { state, tick } = boot(38);
+  isolate(state);
+  const victim = state.snakes.find((s) => s.id === 'a');
+  const rival = state.snakes.find((s) => s.bot && s.alive);
+  const bounty = collision === 'crowned cutoff';
+  const wall = collision === 'crowned wall crash';
+  for (const s of state.snakes) Object.assign(s, { alive: false, respawn: 0 });
+  victim.score = bounty || wall ? 2 : 0;
+  rival.score = bounty || wall ? 0 : 2;
+  tick();
+  assert.equal(state.crown, bounty || wall ? victim.id : rival.id);
+
+  const x = wall ? 0.45 : 14;
+  const y = wall ? 13 : 14.4;
+  Object.assign(victim, { alive: true, x, y, heading: wall ? Math.PI : Math.PI / 2, shield: 0, trail: [[x, y]] });
+  Object.assign(rival, { alive: true, x: 16.5, y: 15, heading: 0, shield: 0, length: 8, trail: [[13, 15], [16.5, 15]] });
+  state.food = Array.from({ length: CONST.FOOD_COUNT }, () => ({ x: 25, y: 25, kind: 0 }));
+  steer(state, victim.id, 0);
+  const before = rival.score;
+  tick();
+  const death = state.events.find((e) => e.type === 'death' && e.id === victim.id);
+  const points = wall ? 0 : bounty ? 10 : 5;
+  assert(death, collision);
+  assert.equal(death.by, wall ? null : rival.name, collision);
+  assert.equal(death.bounty, bounty, collision);
+  assert.equal(death.points, points, collision);
+  assert.equal(rival.score, before + points, collision);
+  if (bounty) assert.equal(crashLine(death, rival.id, rival.name, state.tick), 'A lost the crown to you 👑 +10!');
+}
+
+{
   const { state, players, tick } = boot(18);
   for (let i = 0; i < 8; i++) players.push({ id: `p${i}`, name: `P${i}` });
   tick();
@@ -402,6 +485,16 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   tickRoom(batched, t0, rand);
   const flushed = tickRoom(batched, t0, rand);
   assert(flushed.events.some((e) => e.type === 'power' && e.kind === 2), 'batched snapshot keeps pickup events');
+
+  assert.equal(snapshot(batched, t0).goldenRush, null);
+  batched.state.timer = GOLDEN_RUSH_TICKS + 1;
+  let rushSnap;
+  for (let i = 0; i < SNAPSHOT_EVERY; i++) rushSnap = tickRoom(batched, t0, rand);
+  assert.deepEqual(rushSnap.goldenRush, batched.state.goldenRush, 'broadcast snapshots carry the authoritative rush');
+  assert.equal(rushSnap.goldenRush.phase, 'telegraph');
+  assert.deepEqual(rushSnap.events.find((e) => e.type === 'golden_rush'), {
+    type: 'golden_rush', phase: 'telegraph', x: rushSnap.goldenRush.x, y: rushSnap.goldenRush.y,
+  });
 
   const grace = createRoom();
   const rider = joinRoom(grace, { name: 'A' }, t0);
@@ -689,6 +782,21 @@ function prepTrainSnake(x, y, heading, dir = 1) {
   tick();
   assert(!me.alive, 'a direct hit kills the snake');
   assert(state.events.some((e) => e.type === 'death' && e.hazard === 'train' && e.wall));
+}
+
+{
+  const { state, me, tick } = prepTrainSnake(10, 15, 0);
+  me.score = 9;
+  state.crown = me.id;
+  state.goldenRush = { x: 12, y: 15, phase: 'telegraph', ticksLeft: 1, totalTicks: GOLDEN_RUSH_TELEGRAPH_TICKS };
+  tick();
+  const death = state.events.find((e) => e.type === 'death');
+  assert.equal(death.hazard, 'train');
+  assert.equal(death.bounty, false, 'a train hit does not award a Crown Bounty');
+  assert.equal(death.points, 0);
+  assert.equal(state.goldenRush.phase, 'active');
+  assert(state.food.some((f) => f.kind === CROWN_DONUT && f.x === 12 && f.y === 15),
+    'the Crown Donut still spawns while the train passes over its spot');
 }
 
 {

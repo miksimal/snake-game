@@ -1,5 +1,7 @@
 // Procedural Web Audio. Unlocks on the first input and stays silent when muted
 // or when the browser blocks autoplay.
+import { DONUT, CHILLI, CROWN_DONUT } from './game.js';
+
 export function createAudio() {
   let ctx = null;
   let master = null;
@@ -49,18 +51,18 @@ export function createAudio() {
 
   function tone(freq, dur, type, gain, slide, delay = 0) {
     if (!ctx || muted) return;
-    const start = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
+    const at = ctx.currentTime + delay;
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, start);
-    if (slide) osc.frequency.exponentialRampToValueAtTime(slide, start + dur);
-    g.gain.setValueAtTime(gain, start);
-    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    osc.frequency.setValueAtTime(freq, at);
+    if (slide) osc.frequency.exponentialRampToValueAtTime(slide, at + dur);
+    g.gain.setValueAtTime(gain, at);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     osc.connect(g);
     g.connect(master);
-    osc.start(start);
-    osc.stop(start + dur + 0.02);
+    osc.start(at);
+    osc.stop(at + dur + 0.02);
   }
 
   return {
@@ -77,10 +79,12 @@ export function createAudio() {
       humGain.gain.setTargetAtTime(speed > 0.4 ? (boosting ? 0.07 : 0.035) : 0, ctx.currentTime, 0.1);
     },
     pickup(kind) {
-      if (kind === 1) {
+      if (kind === CROWN_DONUT) {
+        [659, 831, 988, 1319].forEach((freq, i) => tone(freq, 0.24, 'triangle', 0.16, null, i * 0.065));
+      } else if (kind === DONUT) {
         tone(660, 0.18, 'triangle', 0.18, 990);
         tone(880, 0.22, 'sine', 0.1, 1320);
-      } else if (kind === 2) {
+      } else if (kind === CHILLI) {
         tone(220, 0.2, 'sawtooth', 0.12, 520);
       } else {
         tone(540, 0.1, 'triangle', 0.12, 760);

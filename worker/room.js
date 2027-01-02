@@ -170,6 +170,7 @@ export function snapshot(room, now = Date.now(), playerId = null, consumeEvents 
     winner: room.state.winner,
     crown: room.state.crown,
     train: room.state.train,
+    goldenRush: room.state.goldenRush,
     snakes: room.state.snakes.map(compactSnake),
     food: room.state.food,
     events,
