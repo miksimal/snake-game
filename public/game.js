@@ -12,9 +12,14 @@ const FAST_TICKS = ticks(4);
 export const RESPAWN_TICKS = ticks(2);
 export const SHIELD_TICKS = ticks(2);
 export const KILL_POINTS = 5;
+export const CROWN_KILL_POINTS = 10;
+export const GOLDEN_RUSH_TICKS = ticks(15);
+export const GOLDEN_RUSH_TELEGRAPH_TICKS = ticks(3);
 
 export const DONUT = 1;
 export const CHILLI = 2;
+export const CROWN_DONUT = 3;
+export const CROWN_DONUT_POINTS = 10;
 
 const START_LEN = 8;
 const FOOD_COUNT = 10;
@@ -71,6 +76,7 @@ export const createState = () => ({
   timer: COUNTDOWN_TICKS,
   winner: null,
   crown: null,
+  goldenRush: null,
   snakes: [],
   food: [],
   events: [],
@@ -194,6 +200,8 @@ function occupiedNear(state, x, y, r) {
   for (const f of state.food) {
     if (dist2(x, y, f.x, f.y) < (r + 0.55) ** 2) return true;
   }
+  const rush = state.goldenRush;
+  if (rush?.phase === 'telegraph' && dist2(x, y, rush.x, rush.y) < (r + 0.55) ** 2) return true;
   return false;
 }
 
@@ -334,11 +342,16 @@ function botSteer(state, snake, rand) {
   let foodD = Infinity;
   for (const f of state.food) {
     const d = Math.hypot(f.x - snake.x, f.y - snake.y);
-    const bias = f.kind === DONUT ? d * 0.72 : f.kind === CHILLI ? d * 0.88 : d;
+    const bias = f.kind === CROWN_DONUT ? d * 0.35 : f.kind === DONUT ? d * 0.72 : f.kind === CHILLI ? d * 0.88 : d;
     if (bias < foodD) {
       foodD = bias;
       food = f;
     }
+  }
+  const rush = state.goldenRush;
+  if (rush?.phase === 'telegraph') {
+    const d = Math.hypot(rush.x - snake.x, rush.y - snake.y);
+    if (d < look * 2 && d * 0.45 < foodD) food = rush;
   }
   const nearWall = wallGap(snake.x, snake.y) < 3.2;
   let best = 0;
@@ -376,15 +389,49 @@ function refill(state, rand) {
   }
 }
 
+function advanceGoldenRush(state, rand) {
+  const rush = state.goldenRush;
+  if (!rush && state.timer === GOLDEN_RUSH_TICKS) {
+    let spot;
+    for (let i = 0; i < 32; i++) {
+      const x = 8 + rand() * (SIZE - 16);
+      const y = 8 + rand() * (SIZE - 16);
+      if (!occupiedNear(state, x, y, 0.7)) {
+        spot = { x, y };
+        break;
+      }
+    }
+    spot ??= freeSpot(state, rand);
+    state.goldenRush = {
+      ...spot, phase: 'telegraph', ticksLeft: GOLDEN_RUSH_TELEGRAPH_TICKS, totalTicks: GOLDEN_RUSH_TELEGRAPH_TICKS,
+    };
+    state.events.push({ type: 'golden_rush', phase: 'telegraph', ...spot });
+  } else if (rush?.phase === 'telegraph') {
+    const ticksLeft = rush.ticksLeft - 1;
+    if (ticksLeft > 0) {
+      state.goldenRush = { ...rush, ticksLeft };
+    } else {
+      const { x, y } = rush;
+      state.goldenRush = { ...rush, phase: 'active', ticksLeft: 0 };
+      state.food.push({ x, y, kind: CROWN_DONUT });
+      state.events.push({ type: 'golden_rush', phase: 'active', x, y });
+    }
+  }
+}
+
 function eat(state, snake) {
   for (let i = 0; i < state.food.length; i++) {
     const f = state.food[i];
     if (dist2(snake.x, snake.y, f.x, f.y) > (HEAD_R + PICKUP_R) ** 2) continue;
     state.food.splice(i, 1);
-    const points = f.kind === DONUT ? 5 : 1;
-    snake.grow += f.kind === DONUT ? 2 : 1;
+    const crownDonut = f.kind === CROWN_DONUT;
+    const points = crownDonut ? CROWN_DONUT_POINTS : f.kind === DONUT ? 5 : 1;
+    snake.grow += crownDonut ? 3 : f.kind === DONUT ? 2 : 1;
     snake.score += points;
     if (f.kind === CHILLI) snake.fast = FAST_TICKS;
+    if (crownDonut && state.goldenRush?.phase === 'active') {
+      state.goldenRush = { ...state.goldenRush, phase: 'claimed', claimedBy: snake.id };
+    }
     state.events.push({
       type: f.kind ? 'power' : 'eat',
       id: snake.id,
@@ -392,6 +439,7 @@ function eat(state, snake) {
       kind: f.kind || 0,
       x: f.x,
       y: f.y,
+      ...(crownDonut ? { points } : {}),
     });
     return;
   }
@@ -410,17 +458,21 @@ function kill(state, snake, killer, wall = false) {
   snake.respawn = RESPAWN_TICKS;
   snake.fast = 0;
   snake.shield = 0;
-  if (killer && killer !== snake) killer.score += KILL_POINTS;
+  const cutoff = killer && killer !== snake;
+  const bounty = !!cutoff && state.crown === snake.id;
+  const points = cutoff ? (bounty ? CROWN_KILL_POINTS : KILL_POINTS) : 0;
+  if (cutoff) killer.score += points;
   state.events.push({
     type: 'death',
     id: snake.id,
     name: snake.name,
     score: snake.score,
-    by: !killer || killer === snake ? null : killer.name,
+    by: cutoff ? killer.name : null,
     wall,
+    bounty,
+    points,
     x: snake.x,
     y: snake.y,
-    wall: !killer,
   });
 }
 
@@ -461,6 +513,7 @@ export function step(state, rand = Math.random) {
         timer: COUNTDOWN_TICKS,
         winner: null,
         crown: null,
+        goldenRush: null,
         snakes: [],
         food: [],
       });
@@ -469,6 +522,7 @@ export function step(state, rand = Math.random) {
   }
 
   state.timer--;
+  advanceGoldenRush(state, rand);
   const live = [];
 
   for (const s of state.snakes) {

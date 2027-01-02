@@ -1,11 +1,12 @@
 // three.js view of the continuous game state. Reads state, never changes it.
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
-import { SIZE, DONUT, CHILLI, DEFAULT_TUNING, wallAhead } from './game.js';
+import { SIZE, DONUT, CHILLI, CROWN_DONUT, CROWN_DONUT_POINTS, CROWN_KILL_POINTS, TICK_HZ, DEFAULT_TUNING, wallAhead } from './game.js';
 import { emoji } from './emoji.js';
 import { createParty } from './party.js';
 
 export const COLORS = ['#4ade80', '#38bdf8', '#facc15', '#c084fc', '#fb923c', '#f472b6', '#2dd4bf', '#f87171'];
 const MAX_SEGMENTS = 700;
+const GOLD = '#ffd700';
 
 export function createRenderer(canvas, labels, minimap, myId) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
@@ -153,6 +154,45 @@ export function createRenderer(canvas, labels, minimap, myId) {
     return group;
   });
 
+  const crown = new THREE.Group();
+  const crownMat = glow(GOLD, 0.7);
+  const crownBand = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.32, 0.18, 20), crownMat);
+  crown.add(crownBand);
+  const crownSpike = new THREE.ConeGeometry(0.16, 0.37, 4);
+  for (let i = 0; i < 5; i++) {
+    const angle = i * Math.PI * 2 / 5;
+    const spike = new THREE.Mesh(crownSpike, crownMat);
+    spike.position.set(0.29 * Math.cos(angle), 0.22, 0.29 * Math.sin(angle));
+    spike.rotation.y = -angle;
+    crown.add(spike);
+  }
+  crown.visible = false;
+  scene.add(crown);
+
+  const rushBeacon = new THREE.Group();
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.13, 0.46, 12, 24, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: GOLD, transparent: true, opacity: 0.48, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
+    }),
+  );
+  beam.position.y = 6;
+  const rushRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.6, 1.83, 48),
+    new THREE.MeshBasicMaterial({ color: GOLD, transparent: true, depthWrite: false }),
+  );
+  rushRing.rotation.x = -Math.PI / 2;
+  rushRing.position.y = 0.07;
+  const countdownRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.9, 2.06, 48),
+    new THREE.MeshBasicMaterial({ color: '#fff4aa' }),
+  );
+  countdownRing.rotation.x = -Math.PI / 2;
+  countdownRing.position.y = 0.09;
+  rushBeacon.add(beam, rushRing, countdownRing);
+  rushBeacon.visible = false;
+  scene.add(rushBeacon);
+
   const dummy = new THREE.Object3D();
   function place(mesh, x, y, z, scale, spin = 0) {
     if (mesh.count >= mesh.instanceMatrix.count) return;
@@ -165,8 +205,8 @@ export function createRenderer(canvas, labels, minimap, myId) {
 
   const party = createParty(scene);
   const SNACK = '🍎';
-  const TREATS = { [DONUT]: '🍩', [CHILLI]: '🌶️' };
-  const BEACON = { [DONUT]: '#ffd23f', [CHILLI]: '#ff5a36' };
+  const TREATS = { [DONUT]: '🍩', [CHILLI]: '🌶️', [CROWN_DONUT]: '🍩' };
+  const BEACON = { [DONUT]: '#ffd23f', [CHILLI]: '#ff5a36', [CROWN_DONUT]: GOLD };
 
   let mode = 'fp';
   let tuning = { ...DEFAULT_TUNING };
@@ -239,11 +279,14 @@ export function createRenderer(canvas, labels, minimap, myId) {
     for (const e of state.events || []) {
       if (e.type === 'death') {
         const old = prev?.snakes.find((s) => s.id === e.id) ?? state.snakes.find((s) => s.id === e.id);
-        burst(e.x ?? old?.x ?? SIZE / 2, e.y ?? old?.y ?? SIZE / 2, COLORS[(old?.c ?? 0) % 8], 22, 0.7);
+        const x = e.x ?? old?.x ?? SIZE / 2;
+        const y = e.y ?? old?.y ?? SIZE / 2;
+        burst(x, y, COLORS[(old?.c ?? 0) % 8], 22, 0.7);
+        if (e.bounty) burst(x, y, GOLD, 28, 0.9);
         if (e.id === myId) shake = 1;
       }
       if (e.type === 'eat' || e.type === 'power') {
-        burst(e.x, e.y, e.kind === DONUT ? '#ffd23f' : e.kind === CHILLI ? '#ff5a36' : '#fb7185', 10, 0.8);
+        burst(e.x, e.y, BEACON[e.kind] ?? '#fb7185', 10, 0.8);
       }
     }
   }
@@ -316,7 +359,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
     return v;
   }
 
-  function drawMinimap(snakes, food, me) {
+  function drawMinimap(snakes, food, me, leader, rush, now) {
     const w = minimap.width;
     const h = minimap.height;
     map.clearRect(0, 0, w, h);
@@ -331,7 +374,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
     map.fillStyle = '#0b1220cc';
     map.fillRect(-half * scale, -half * scale, SIZE * scale, SIZE * scale);
     for (const f of food) {
-      map.fillStyle = f.kind === DONUT ? '#ffd23f' : f.kind === CHILLI ? '#ff5a36' : '#fb7185';
+      map.fillStyle = BEACON[f.kind] ?? '#fb7185';
       map.beginPath();
       map.arc(world(f.x) * scale, world(f.y) * scale, f.kind ? 3.4 : 2.2, 0, Math.PI * 2);
       map.fill();
@@ -349,6 +392,18 @@ export function createRenderer(canvas, labels, minimap, myId) {
       });
       map.stroke();
     }
+    map.strokeStyle = GOLD;
+    map.lineWidth = 2;
+    if (rush) {
+      map.beginPath();
+      map.arc(world(rush.x) * scale, world(rush.y) * scale, 7 + 2 * Math.sin(now / 160), 0, Math.PI * 2);
+      map.stroke();
+    }
+    if (leader) {
+      map.beginPath();
+      map.arc(world(leader.x) * scale, world(leader.y) * scale, 5, 0, Math.PI * 2);
+      map.stroke();
+    }
     map.restore();
     map.fillStyle = '#ffffff';
     map.beginPath();
@@ -357,6 +412,59 @@ export function createRenderer(canvas, labels, minimap, myId) {
     map.lineTo(w / 2 + 6, 22);
     map.closePath();
     map.fill();
+  }
+
+  function drawLabels(snakes, leader, rush, useFp) {
+    const taken = [];
+    const projection = new THREE.Vector3();
+    function labelPoint(x, y, z) {
+      const p = projection.set(x, y, z).project(camera);
+      if (p.z < -1 || p.z >= 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1) return null;
+      return [((p.x + 1) / 2) * labels.width, ((1 - p.y) / 2) * labels.height];
+    }
+    if (rush) {
+      const at = labelPoint(world(rush.x), rush.phase === 'telegraph' ? 2 : 2.8, world(rush.y));
+      if (at) {
+        const [x, y] = at;
+        const size = 18 * devicePixelRatio;
+        const text = rush.phase === 'telegraph'
+          ? `👑🍩 IN ${Math.ceil(rush.ticksLeft / TICK_HZ)}s`
+          : `👑🍩 +${CROWN_DONUT_POINTS}`;
+        ctx.font = `800 ${size}px system-ui`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 4 * devicePixelRatio;
+        ctx.strokeStyle = '#211600';
+        ctx.fillStyle = GOLD;
+        ctx.strokeText(text, x, y);
+        ctx.fillText(text, x, y);
+        const w = ctx.measureText(text).width;
+        taken.push([x - w / 2, y - size, x + w / 2, y]);
+      }
+    }
+    const ordered = [...snakes].sort((a, b) => (b === leader) - (a === leader) || (b.id === myId) - (a.id === myId));
+    for (const s of ordered) {
+      const mine = s.id === myId;
+      if (mine && useFp && s !== leader) continue;
+      const at = labelPoint(world(s.x), 1.9, world(s.y));
+      if (!at) continue;
+      const [x, y] = at;
+      const size = (mine ? 13 : useFp ? 11 : 10) * devicePixelRatio;
+      ctx.font = `700 ${size}px system-ui`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = mine ? '#ffffff' : '#cbd5e1';
+      const effects = `${s.fast > 0 ? ' 🌶️' : ''}${s.shield > 0 ? ' 🛡️' : ''}`;
+      const text = `${mine ? 'YOU' : s.name.replace(' (bot)', '')}${effects}`;
+      const w = ctx.measureText(text).width;
+      const box = [x - w / 2, y - size, x + w / 2, y];
+      if (s !== leader && taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      taken.push(box);
+      ctx.fillText(text, x, y);
+      if (s === leader) {
+        ctx.font = `800 ${16 * devicePixelRatio}px system-ui`;
+        ctx.fillStyle = GOLD;
+        ctx.fillText(`👑 +${CROWN_KILL_POINTS}`, x, y - 14 * devicePixelRatio);
+      }
+    }
   }
 
   function frame(now) {
@@ -383,12 +491,17 @@ export function createRenderer(canvas, labels, minimap, myId) {
     neonMat.color.set(ahead > 0.5 && Math.floor(now / 90) % 2 ? '#ffffff' : '#ff5a7a');
     for (const sprite of snacks) sprite.visible = false;
     for (const b of beacons) b.visible = false;
+    crown.visible = false;
+    rushBeacon.visible = false;
 
     const winner = cur?.phase === 'over' ? cur.winner : null;
     const meLive = cur?.snakes.find((s) => s.id === myId);
     const drawn = cur ? cur.snakes.filter((s) => s.alive).map(interpSnake) : [];
     const me = drawn.find((s) => s.id === myId) ?? (meLive?.alive ? interpSnake(meLive) : null);
     const useFp = mode === 'fp' && me && cur?.phase !== 'over';
+    const leader = drawn.find((s) => s.id === cur.crown);
+    const rush = cur?.phase === 'playing' && cur.goldenRush;
+    const visibleRush = rush?.phase === 'telegraph' || rush?.phase === 'active' ? rush : null;
 
     if (winner) {
       party.frame(dt, place, bodies[winner.c % 8], eyes, pupils, (cur.round ?? 0) % 3);
@@ -408,11 +521,12 @@ export function createRenderer(canvas, labels, minimap, myId) {
         cur.food.slice(0, snacks.length).forEach((f, i) => {
           const sprite = snacks[i];
           sprite.material = emoji(TREATS[f.kind] ?? SNACK);
-          sprite.position.set(world(f.x), 0.85 + 0.12 * Math.sin(now / 250 + f.x), world(f.y));
+          const isCrownDonut = f.kind === CROWN_DONUT;
+          sprite.position.set(world(f.x), (isCrownDonut ? 1.45 : 0.85) + 0.12 * Math.sin(now / 250 + f.x), world(f.y));
           const near = Math.min(1, Math.max(0.3, (sprite.position.distanceTo(camPos) - 0.8) / 3.5));
-          sprite.scale.setScalar((f.kind ? 1.9 + 0.15 * Math.sin(now / 150) : 1.05) * near);
+          sprite.scale.setScalar((f.kind ? (isCrownDonut ? 2.65 : 1.9) + 0.15 * Math.sin(now / 150) : 1.05) * near);
           sprite.visible = true;
-          if (f.kind && beacon < beacons.length) {
+          if (f.kind && !isCrownDonut && beacon < beacons.length) {
             const g = beacons[beacon++];
             g.visible = true;
             g.position.set(world(f.x), 0, world(f.y));
@@ -424,9 +538,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
           }
         });
 
-        const taken = [];
-        const ordered = [...drawn].sort((a, b) => (b.id === myId) - (a.id === myId));
-        for (const s of ordered) {
+        for (const s of drawn) {
           const faded = s.shield > 0 && (s.shield > 40 || Math.floor(now / 120) % 2);
           const mesh = faded ? spooky : bodies[s.c % 8];
           s.segs.forEach(([x, y], i) => {
@@ -446,26 +558,22 @@ export function createRenderer(canvas, labels, minimap, myId) {
             place(eyes, ex, 0.98, ez, 0.32);
             place(pupils, ex + fx * 0.1, 1.08, ez + fz * 0.1, 0.16);
           }
-          const mine = s.id === myId;
-          const p = new THREE.Vector3(hx, 1.9, hz).project(camera);
-          if (p.z < 1 && !(mine && useFp)) {
-            const size = (mine ? 13 : useFp ? 11 : 10) * devicePixelRatio;
-            ctx.font = `700 ${size}px system-ui`;
-            ctx.textAlign = 'center';
-            ctx.fillStyle = mine ? '#ffffff' : '#cbd5e1';
-            const lx = ((p.x + 1) / 2) * labels.width;
-            const ly = ((1 - p.y) / 2) * labels.height;
-            const effects = `${s.fast > 0 ? ' 🌶️' : ''}${s.shield > 0 ? ' 🛡️' : ''}`;
-            const text = `${mine ? 'YOU' : s.name.replace(' (bot)', '')}${effects}`;
-            const w = ctx.measureText(text).width;
-            const box = [lx - w / 2, ly - size, lx + w / 2, ly];
-            if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
-            taken.push(box);
-            ctx.fillText(text, lx, ly);
-            if (cur.crown === s.id) {
-              ctx.font = `${17 * devicePixelRatio}px system-ui`;
-              ctx.fillText('👑', lx, ly - 14 * devicePixelRatio);
-            }
+          if (s === leader) {
+            const forward = useFp && s === me ? 0.45 : 0;
+            crown.visible = true;
+            crown.position.set(hx + fx * forward, 1.24 + 0.08 * Math.sin(now / 230), hz + fz * forward);
+            crown.rotation.y = now / 850;
+          }
+        }
+        if (visibleRush) {
+          rushBeacon.visible = true;
+          rushBeacon.position.set(world(rush.x), 0, world(rush.y));
+          rushRing.material.opacity = 0.76 + 0.22 * Math.sin(now / 170);
+          countdownRing.visible = rush.phase === 'telegraph';
+          if (countdownRing.visible) {
+            const oldRush = prev?.goldenRush;
+            const from = oldRush?.phase === 'telegraph' ? oldRush.ticksLeft : rush.ticksLeft;
+            countdownRing.scale.setScalar(0.24 + 0.76 * lerp(from, rush.ticksLeft, alpha) / rush.totalTicks);
           }
         }
       }
@@ -502,7 +610,13 @@ export function createRenderer(canvas, labels, minimap, myId) {
     camera.position.x += (Math.random() - 0.5) * shake * 0.35;
     camera.position.y += (Math.random() - 0.5) * shake * 0.2;
 
-    if (cur) drawMinimap(drawn, cur.food, me);
+    if (cur) {
+      if (!winner) {
+        camera.updateMatrixWorld();
+        drawLabels(drawn, leader, visibleRush, useFp);
+      }
+      drawMinimap(drawn, cur.food, me, leader, visibleRush, now);
+    }
 
     for (const mesh of [...bodies, ...heads, eyes, pupils, spooky]) mesh.instanceMatrix.needsUpdate = true;
     renderer.render(scene, camera);

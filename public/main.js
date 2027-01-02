@@ -1,6 +1,7 @@
 import { createRenderer, COLORS } from './render.js';
 import {
   createState, syncPlayers, step, steer, TICK_MS, ROUND_TICKS, DEFAULT_TUNING,
+  CROWN_DONUT_POINTS, GOLDEN_RUSH_TELEGRAPH_TICKS, TICK_HZ,
 } from './game.js';
 import { createSteerPad } from './swipe.js';
 import { createAudio } from './audio.js';
@@ -71,7 +72,14 @@ function currentSteer() {
 
 function announce(e) {
   const li = document.createElement('div');
-  li.textContent = e.type === 'power' ? treatLine(e, id) : crashLine(e, id, name, String(state.tick));
+  if (e.type === 'golden_rush') {
+    const donut = `👑🍩 +${CROWN_DONUT_POINTS}`;
+    li.textContent = e.phase === 'telegraph'
+      ? `GOLDEN RUSH! ${donut} dropping in ${GOLDEN_RUSH_TELEGRAPH_TICKS / TICK_HZ}s!`
+      : `CROWN DONUT! ${donut} is up for grabs!`;
+  } else {
+    li.textContent = e.type === 'power' ? treatLine(e, id) : crashLine(e, id, name, String(state.tick));
+  }
   $('#feed').prepend(li);
   while ($('#feed').children.length > 3) $('#feed').lastChild.remove();
   setTimeout(() => li.remove(), 3500);
@@ -104,6 +112,9 @@ function renderBanner() {
     sub = state.winner ? SHOWS[(state.round ?? 0) % SHOWS.length] : 'Eat some snacks next time';
   } else if (me?.alive && ROUND_TICKS - state.timer < 70) {
     title = 'SSSLITHER!';
+    quiet = true;
+  } else if (me?.alive && state.goldenRush?.phase === 'telegraph') {
+    title = 'GOLDEN RUSH!';
     quiet = true;
   } else if (me && !me.alive && me.respawn > 0) {
     title = `${me.joining ? 'Joining' : 'Back'} in ${Math.ceil((me.respawn * TICK_MS) / 1000)}…`;
@@ -198,6 +209,7 @@ function fillTuneForm() {
 function onEvents() {
   const me = state.snakes.find((s) => s.id === id);
   for (const e of state.events || []) {
+    if (e.type === 'golden_rush') announce(e);
     if (e.type === 'power' || e.type === 'eat') {
       if (e.type === 'power') announce(e);
       if (e.id === id) audio.pickup(e.kind);
