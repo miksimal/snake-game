@@ -89,7 +89,7 @@ function announce(e) {
 
 function renderStatus(extra = {}) {
   if (!multiplayer) {
-    $('#status').textContent = 'solo vs bots';
+    $('#status').textContent = netStatus === 'unavailable' ? 'room unavailable · solo vs bots' : 'solo vs bots';
     return;
   }
   const playersOnline = extra.players ?? 0;
@@ -445,13 +445,13 @@ addEventListener('pointercancel', (e) => { if (e.isPrimary) { endStick(); pad.en
 addEventListener('contextmenu', (e) => { if (e.target !== input) e.preventDefault(); });
 board.addEventListener('pointerdown', () => input.blur());
 
-function startSolo() {
+function startSolo(status = 'solo') {
   if (soloStarted) return;
   soloStarted = true;
   multiplayer = false;
   net?.close();
   net = null;
-  netStatus = 'solo';
+  netStatus = status;
   last = performance.now();
   acc = 0;
   fillTuneForm();
@@ -467,15 +467,10 @@ async function startPlay() {
     return;
   }
   renderStatus();
-  const reachable = await workerReachable(backend);
-  if (!reachable) {
-    startSolo();
+  if (!session.token && !(await workerReachable(backend))) {
+    startSolo('unavailable');
     return;
   }
-  let welcomed = false;
-  const fallback = setTimeout(() => {
-    if (!welcomed) startSolo();
-  }, 4000);
   lastSentSteer = 0;
   net = connectRoom({
     url: backend,
@@ -483,11 +478,7 @@ async function startPlay() {
     id,
     name,
     token: session.token,
-    onState(next) {
-      welcomed = true;
-      clearTimeout(fallback);
-      applySnapshot(next);
-    },
+    onState: applySnapshot,
     onIdentity(next) {
       id = next.id;
       view.setMyId(id);

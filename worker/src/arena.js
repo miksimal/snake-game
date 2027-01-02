@@ -57,8 +57,7 @@ export class ArenaRoom {
   broadcast(base) {
     for (const ws of this.sockets()) {
       const { id } = this.attachment(ws);
-      const payload = id ? { ...base, ...seatFields(this.room, id), you: id } : base;
-      try { ws.send(JSON.stringify(payload)); } catch {}
+      if (id) this.send(ws, { ...base, ...seatFields(this.room, id), you: id });
     }
   }
 
@@ -91,6 +90,7 @@ export class ArenaRoom {
       });
       for (const other of this.sockets()) {
         if (other !== ws && this.attachment(other).id === person.id) {
+          other.serializeAttachment({});
           try { other.close(4000, 'replaced'); } catch {}
         }
       }
@@ -116,8 +116,10 @@ export class ArenaRoom {
   async webSocketClose(ws) {
     await this.ready;
     const { id } = this.attachment(ws);
-    const stillHere = id && this.sockets().some((other) => other !== ws && this.attachment(other).id === id);
-    if (id && !stillHere) leaveRoom(this.room, id);
+    try { ws.close(); } catch {}
+    if (!id) return;
+    ws.serializeAttachment({});
+    leaveRoom(this.room, id);
     if (!shouldRun(this.room)) this.stopLoop();
     else this.startLoop();
     await this.persist();

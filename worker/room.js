@@ -5,7 +5,7 @@ import {
 
 export const MAX_SEATS = 6;
 export const SNAPSHOT_EVERY = 3; // 20 Hz from a 60 Hz sim
-export const GRACE_MS = 4000;
+export const GRACE_MS = 20_000;
 export { TICK_MS };
 
 const ROOM_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -57,6 +57,7 @@ export function shouldRun(room, now = Date.now()) {
 }
 
 export function joinRoom(room, { id, name, token }, now = Date.now()) {
+  expireGrace(room, now);
   const clean = String(name || 'Noodle').trim().slice(0, 14) || 'Noodle';
   const existing = id ? member(room, id) : null;
   if (existing && token && existing.token === token) {

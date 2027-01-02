@@ -14,9 +14,9 @@ Continuous 60 Hz snake racing in a walled neon stadium. Play solo against bots, 
 - **Winning:** The score leader wears the crown, even while out. Most points when the 60-second clock ends wins; if nobody scores, there's no winner.
 - **Tuning** adjusts the chase camera. In solo mode you can also change turn speed, base speed, and chilli boost.
 
-Multiplayer rooms seat up to 6 humans; extras queue. A disconnect holds your seat for 4 seconds while the client tries to reconnect.
+Multiplayer rooms seat up to 6 humans; extras queue. A disconnect holds your seat and current-round score for 20 seconds while the client tries to reconnect. Reloading in the same tab can also reclaim your seat.
 
-Use `?solo=1` to force solo against bots. At startup, the game also falls back to solo if `/health` fails or no room state arrives within 4 seconds of starting the WebSocket connection. After joining, a dropped connection triggers retries instead.
+Use `?solo=1` to force solo against bots. A new session starts in solo and displays “room unavailable” if the Worker fails both health checks. Once the client starts connecting to a room, it keeps retrying rather than switching to solo.
 
 `?server=<url>` overrides the same-origin Worker base URL for `/health` and `/ws/:room`; `?solo=1` takes precedence. The Worker accepts browser requests from its own origin or HTTP `localhost` and `127.0.0.1`.
 

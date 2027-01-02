@@ -1,5 +1,6 @@
 // Continuous simulation tests: node test.mjs
 import assert from 'node:assert';
+import { mock } from 'node:test';
 import {
   createState, syncPlayers, step, steer, SIZE, COUNTDOWN_TICKS, ROUND_TICKS,
   DONUT, CHILLI, CONST, DT, DEFAULT_TUNING, RESPAWN_TICKS, SHIELD_TICKS,
@@ -499,10 +500,16 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   const grace = createRoom();
   const rider = joinRoom(grace, { name: 'A' }, t0);
   for (let i = 0; i < COUNTDOWN_TICKS + 5; i++) tickRoom(grace, t0, rand);
+  const riderSnake = grace.state.snakes.find((s) => s.id === rider.id);
+  riderSnake.score = 71;
   leaveRoom(grace, rider.id, t0);
   for (let i = 0; i < 30; i++) tickRoom(grace, t0 + 1000, rand);
   assert(grace.state.snakes.some((s) => s.id === rider.id && s.alive), 'snake stays alive during the grace window');
-  joinRoom(grace, { id: rider.id, token: rider.token, name: 'A' }, t0 + 1500);
+  tickRoom(grace, t0 + 5000, rand);
+  const resumed = joinRoom(grace, { id: rider.id, token: rider.token, name: 'A' }, t0 + 5000);
+  assert.equal(resumed.id, rider.id, 'credentials still work after the old grace window');
+  assert.equal(grace.state.snakes.find((s) => s.id === resumed.id), riderSnake, 'the existing snake is retained');
+  assert(riderSnake.score >= 71, 'reconnecting does not reset the score');
   assert.equal(seatInfo(grace, rider.id, t0 + 1500).seat, 'playing', 'reconnect reattaches the same seat');
 
   leaveRoom(grace, rider.id, t0 + 2000);
@@ -511,6 +518,8 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   assert(!grace.state.snakes.some((s) => s.id === rider.id), 'expired snakes leave the empty room');
   assert.equal(shouldRun(grace, t0 + 2000 + GRACE_MS + 10), false, 'empty rooms stop the loop');
   assert.equal(tickRoom(grace, t0 + 2000 + GRACE_MS + 20, rand), null);
+  const expired = joinRoom(grace, { id: rider.id, token: rider.token, name: 'A' }, t0 + 2000 + GRACE_MS + 30);
+  assert.notEqual(expired.id, rider.id, 'expired credentials do not reclaim the old seat');
 
   const crowded = createRoom();
   const crowd = [];
@@ -529,6 +538,205 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
   assert.equal(welcome.token, pilot.token);
   const again = joinRoom(playing, { id: welcome.id, token: welcome.token, name: 'A' }, t0 + 20);
   assert.equal(again.id, pilot.id, 'a welcome token reattaches the same seat');
+}
+
+{
+  const { ArenaRoom } = await import('./worker/src/arena.js');
+  const { tickRoom } = await import('./worker/room.js');
+  let stored;
+  const sockets = [];
+  const arena = new ArenaRoom({
+    blockConcurrencyWhile: (fn) => fn(),
+    getWebSockets: () => sockets,
+    storage: {
+      get: async () => stored,
+      put: async (_key, value) => { stored = structuredClone(value); },
+    },
+  });
+
+  function socket() {
+    let attachment;
+    const ws = {
+      sent: [],
+      closes: [],
+      send(data) { this.sent.push(JSON.parse(data)); },
+      close(code) { this.closes.push(code); },
+      serializeAttachment(value) { attachment = value; },
+      deserializeAttachment() { return attachment; },
+    };
+    sockets.push(ws);
+    return ws;
+  }
+
+  try {
+    const previous = socket();
+    await arena.webSocketMessage(previous, JSON.stringify({ type: 'hello', name: 'Reload' }));
+    const { id, token } = previous.sent[0];
+    tickRoom(arena.room);
+    arena.room.state.snakes.find((s) => s.id === id).score = 71;
+
+    const reload = socket();
+    const hello = JSON.stringify({ type: 'hello', id, token, name: 'Reload' });
+    await arena.webSocketMessage(reload, hello);
+    assert.deepEqual(previous.closes, [4000], 'the new socket replaces the old one');
+    await arena.webSocketClose(previous);
+    await arena.webSocketMessage(previous, JSON.stringify({ type: 'rename', name: 'Stale' }));
+    assert.equal(stored.members[0].connected, true, 'a late close cannot disconnect the replacement');
+    assert.equal(arena.room.members[0].name, 'Reload', 'a replaced socket cannot mutate the player');
+    assert.equal(arena.room.members.length, 1, 'reload does not create a second member');
+    const welcome = reload.sent[0];
+    assert.equal(welcome.id, id);
+    assert.equal(welcome.token, token);
+    assert.equal(welcome.seat, 'playing');
+    assert.equal(welcome.snakes.find((s) => s.id === id).score, 71);
+
+    await arena.webSocketClose(reload);
+    assert.equal(reload.closes.length, 1, 'the server acknowledges the socket close');
+    assert.equal(stored.members[0].connected, false, 'the active socket closing starts grace');
+    const afterClose = socket();
+    await arena.webSocketMessage(afterClose, hello);
+    assert.equal(afterClose.sent[0].id, id, 'rejoining also works if close arrives before hello');
+    assert.equal(afterClose.sent[0].snakes.find((s) => s.id === id).score, 71);
+  } finally {
+    arena.stopLoop();
+  }
+}
+
+{
+  const { connectRoom, playerSession, workerReachable } = await import('./public/net.js');
+  const browser = new EventTarget();
+  const storage = new Map();
+  const sockets = [];
+  const statuses = [];
+  const received = [];
+  const url = 'wss://arena.example';
+  const room = 'reconnect';
+  const scope = `${url}|${room}`;
+  const creds = { id: 'player', token: 'resume-token' };
+  const welcome = { type: 'welcome', ...creds, seat: 'playing', snakes: [{ id: creds.id, score: 71 }] };
+  class TestSocket extends EventTarget {
+    static OPEN = 1;
+    readyState = 0;
+    sent = [];
+    closes = 0;
+
+    constructor() {
+      super();
+      sockets.push(this);
+    }
+
+    open() {
+      this.readyState = TestSocket.OPEN;
+      this.dispatchEvent(new Event('open'));
+    }
+
+    send(payload) { this.sent.push(JSON.parse(payload)); }
+    close() { this.closes++; }
+    serverClose(code) { this.dispatchEvent(Object.assign(new Event('close'), { code })); }
+    message(data) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) })); }
+  }
+
+  let healthCalls = 0;
+  const globals = {
+    WebSocket: TestSocket,
+    sessionStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    addEventListener: browser.addEventListener.bind(browser),
+    removeEventListener: browser.removeEventListener.bind(browser),
+    fetch: async (endpoint) => {
+      assert.equal(endpoint, 'https://arena.example/health');
+      if (++healthCalls === 1) throw new TypeError('transient probe failure');
+      return { ok: healthCalls === 2 };
+    },
+  };
+  const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+  for (const [key, value] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  }
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let client;
+  try {
+    assert.equal(await workerReachable(''), false, 'solo does not probe for a Worker');
+    const retryHealth = workerReachable(url);
+    await Promise.resolve();
+    mock.timers.tick(250);
+    assert.equal(await retryHealth, true, 'a transient health failure does not send a new session to solo');
+    const failedHealth = workerReachable(url);
+    await Promise.resolve();
+    mock.timers.tick(250);
+    assert.equal(await failedHealth, false, 'a fresh session can detect an unavailable Worker');
+    assert.equal(healthCalls, 4);
+
+    const startClient = () => connectRoom({
+      url, room, ...playerSession(scope), name: 'Reconnect',
+      onStatus: ({ status }) => statuses.push(status),
+      onState: (state) => received.push(state),
+    });
+    client = startClient();
+    sockets[0].open();
+    sockets[0].message({ type: 'state' });
+    assert.deepEqual(received, [], 'an open socket is not yet a joined room');
+    sockets[0].message(welcome);
+    assert.deepEqual(playerSession(scope), creds, 'welcome saves room-scoped reload credentials');
+    sockets[0].serverClose(1000);
+    assert.equal(client.status, 'reconnecting');
+    mock.timers.tick(250);
+    assert.equal(sockets.length, 2, 'normal close reconnects after 250 ms');
+    sockets[1].open();
+    assert.deepEqual(sockets[1].sent[0], { type: 'hello', ...creds, name: 'Reconnect' });
+    sockets[1].message(welcome);
+    mock.timers.tick(2000);
+    sockets[1].message({ type: 'pong' });
+    mock.timers.tick(2000);
+    assert.equal(client.status, 'online', 'recent pong keeps the socket alive');
+    mock.timers.tick(500);
+    assert.equal(sockets[1].closes, 1, 'the silent socket is closed by the watchdog');
+    assert.equal(client.status, 'reconnecting');
+    mock.timers.tick(250);
+    assert.equal(sockets.length, 3, 'reconnect does not wait for the old close handshake');
+
+    sockets[1].open();
+    sockets[1].message({ ...welcome, id: 'stale' });
+    sockets[1].dispatchEvent(new Event('error'));
+    sockets[1].serverClose(4000);
+    assert.equal(client.id, creds.id, 'late events cannot replace the active identity');
+    assert.equal(sockets[2].closes, 0, 'late error cannot close the new socket');
+    assert.equal(client.status, 'reconnecting', 'late close cannot change the active status');
+
+    sockets[2].open();
+    mock.timers.tick(2500);
+    mock.timers.tick(500);
+    sockets[3].open();
+    mock.timers.tick(2000);
+    sockets[3].message(welcome);
+    assert.equal(client.status, 'online', 'a slow join still accepts welcome beyond the old four-second cutoff');
+    assert.equal(received.at(-1).snakes[0].score, 71);
+    assert(!statuses.includes('solo'));
+
+    sockets[3].dispatchEvent(new Event('error'));
+    browser.dispatchEvent(new Event('online'));
+    assert.equal(sockets.length, 5, 'online event bypasses the retry delay');
+    client.close();
+    client = startClient();
+    sockets[5].open();
+    assert.deepEqual(sockets[5].sent[0], { type: 'hello', ...creds, name: 'Reconnect' });
+    sockets[5].message(welcome);
+    sockets[5].serverClose(4000);
+    browser.dispatchEvent(new Event('online'));
+    mock.timers.tick(3000);
+    assert.equal(sockets.length, 6, 'an intentionally replaced client does not reconnect');
+    assert.equal(client.status, 'replaced');
+    client.close();
+    browser.dispatchEvent(new Event('online'));
+    mock.timers.tick(15_000);
+    assert.equal(sockets.length, 6, 'close cancels retry and watchdog timers');
+  } finally {
+    client?.close();
+    mock.timers.reset();
+    for (const [key, original] of originals) {
+      if (original) Object.defineProperty(globalThis, key, original);
+      else delete globalThis[key];
+    }
+  }
 }
 
 {
