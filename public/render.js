@@ -3,6 +3,8 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 import { SIZE, DONUT, CHILLI, CROWN_DONUT, CROWN_DONUT_POINTS, CROWN_KILL_POINTS, TICK_HZ, DEFAULT_TUNING, wallAhead } from './game.js';
 import { emoji } from './emoji.js';
 import { createParty } from './party.js';
+import { createTokyoScene } from './tokyo_scene.js';
+import { TRAIN_FOOD_CAP, TRAIN_HALF_WIDTH, TRAIN_LEN } from './tokyo.js';
 
 export const COLORS = ['#4ade80', '#38bdf8', '#facc15', '#c084fc', '#fb923c', '#f472b6', '#2dd4bf', '#f87171'];
 const MAX_SEGMENTS = 700;
@@ -13,8 +15,8 @@ export function createRenderer(canvas, labels, minimap, myId) {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#070b16');
-  scene.fog = new THREE.Fog('#070b16', 28, 78);
+  scene.background = new THREE.Color('#100e25');
+  scene.fog = new THREE.Fog('#100e25', 38, 92);
 
   const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 220);
   const half = SIZE / 2;
@@ -24,28 +26,19 @@ export function createRenderer(canvas, labels, minimap, myId) {
   const sun = new THREE.DirectionalLight('#ffffff', 1.35);
   sun.position.set(-12, 28, 10);
   scene.add(sun);
-  const rim = new THREE.PointLight('#4ade80', 40, 50);
+  const rim = new THREE.PointLight('#60c8ff', 45, 50);
   rim.position.set(0, 10, 0);
   scene.add(rim);
 
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(SIZE, SIZE),
-    new THREE.MeshStandardMaterial({ color: '#0d1528', roughness: 0.85, metalness: 0.15 }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  scene.add(floor);
-
-  const grid = new THREE.GridHelper(SIZE, 30, '#1f6f62', '#163044');
-  grid.position.y = 0.02;
-  scene.add(grid);
+  const updateTokyo = createTokyoScene(scene, SIZE);
 
   // Hazard-striped walls and a red floor band so the edge reads as danger from far away.
   const stripes = document.createElement('canvas');
   stripes.width = stripes.height = 64;
   const sctx = stripes.getContext('2d');
-  sctx.fillStyle = '#1a0b12';
+  sctx.fillStyle = '#211425';
   sctx.fillRect(0, 0, 64, 64);
-  sctx.fillStyle = '#ff3b5c';
+  sctx.fillStyle = '#d2476d';
   for (let i = -64; i < 128; i += 32) {
     sctx.beginPath();
     sctx.moveTo(i, 64);
@@ -81,7 +74,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
     band.position.set(-Math.sin(angle) * (half - BAND / 2), 0.03, -Math.cos(angle) * (half - BAND / 2));
     scene.add(band);
   }
-  const wallH = 1.6;
+  const wallH = 1.3;
   const walls = [
     [0, wallH / 2, -half, SIZE + 0.4, wallH, 0.35],
     [0, wallH / 2, half, SIZE + 0.4, wallH, 0.35],
@@ -125,7 +118,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
     color: '#ffffff', emissive: '#a5b4fc', emissiveIntensity: 0.55, transparent: true, opacity: 0.42,
   }), MAX_SEGMENTS);
 
-  const snacks = Array.from({ length: 50 }, () => {
+  const snacks = Array.from({ length: TRAIN_FOOD_CAP + 1 }, () => {
     const sprite = new THREE.Sprite();
     scene.add(sprite);
     return sprite;
@@ -268,6 +261,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
       })),
       food: (state.food || []).map((f) => (Array.isArray(f) ? [...f] : { ...f })),
       events: state.events || [],
+      train: state.train ? { ...state.train } : null,
     };
   }
 
@@ -304,6 +298,10 @@ export function createRenderer(canvas, labels, minimap, myId) {
   function getMode() { return mode; }
   function setTuning(next) { tuning = { ...tuning, ...next }; }
   function pulseShake(amount = 0.35) { shake = Math.max(shake, amount); }
+  function trainCut(x, y) {
+    burst(x, y, '#ffc36e', 16, 0.65);
+    burst(x, y, '#74eaff', 7, 0.55);
+  }
 
   const ctx = labels.getContext('2d');
   const map = minimap.getContext('2d');
@@ -331,6 +329,11 @@ export function createRenderer(canvas, labels, minimap, myId) {
     [-half, 0, -half], [half, 0, -half], [-half, 0, half], [half, 0, half],
     [-half, 2.6, -half], [half, 2.6, -half], [-half, 2.6, half], [half, 2.6, half],
   ];
+  const skylineBounds = [[-18, 12, -18], [16, 16.2, -20], [-15, 3, 19], [18, 3, 19]];
+  const cityBounds = [...boardCorners, ...skylineBounds];
+  function boardLookHeight() {
+    return camera.aspect < 1 ? 0 : 2;
+  }
   function boardFov() {
     return camera.aspect < 1 ? 68 : 42;
   }
@@ -338,12 +341,13 @@ export function createRenderer(canvas, labels, minimap, myId) {
     const probe = camera.clone();
     probe.fov = boardFov();
     probe.aspect = camera.aspect;
+    const bounds = camera.aspect < 1 ? boardCorners : cityBounds;
     for (let dist = 20; dist < 90; dist += 0.6) {
       probe.position.set(0, dist * 0.82, dist * tilt);
-      probe.lookAt(0, 0, 0);
+      probe.lookAt(0, boardLookHeight(), 0);
       probe.updateMatrixWorld();
       probe.updateProjectionMatrix();
-      const fits = boardCorners.every(([x, y, z]) => {
+      const fits = bounds.every(([x, y, z]) => {
         const p = new THREE.Vector3(x, y, z).project(probe);
         return Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.9 && p.z < 1;
       });
@@ -359,7 +363,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
     return v;
   }
 
-  function drawMinimap(snakes, food, me, leader, rush, now) {
+  function drawMinimap(snakes, food, me, leader, rush, train, now) {
     const w = minimap.width;
     const h = minimap.height;
     map.clearRect(0, 0, w, h);
@@ -373,6 +377,24 @@ export function createRenderer(canvas, labels, minimap, myId) {
     map.strokeRect(-half * scale, -half * scale, SIZE * scale, SIZE * scale);
     map.fillStyle = '#0b1220cc';
     map.fillRect(-half * scale, -half * scale, SIZE * scale, SIZE * scale);
+    if (train) {
+      const y = world(train.y) * scale;
+      if (train.phase === 'telegraph') {
+        map.fillStyle = `rgba(255, 186, 90, ${0.25 + 0.14 * Math.sin(now / 85)})`;
+        map.fillRect(-half * scale, y - TRAIN_HALF_WIDTH * scale, SIZE * scale, TRAIN_HALF_WIDTH * 2 * scale);
+      }
+      map.fillStyle = train.phase === 'telegraph' ? '#ffcb78' : '#44cce1';
+      map.fillRect(-half * scale, y - 0.6, SIZE * scale, 1.2);
+      if (train.phase === 'passing') {
+        const tail = train.x - TRAIN_LEN * train.dir;
+        const start = Math.max(0, Math.min(train.x, tail));
+        const end = Math.min(SIZE, Math.max(train.x, tail));
+        if (end > start) {
+          map.fillStyle = '#e1faff';
+          map.fillRect(world(start) * scale, y - TRAIN_HALF_WIDTH * scale, (end - start) * scale, TRAIN_HALF_WIDTH * 2 * scale);
+        }
+      }
+    }
     for (const f of food) {
       map.fillStyle = BEACON[f.kind] ?? '#fb7185';
       map.beginPath();
@@ -452,7 +474,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
       ctx.font = `700 ${size}px system-ui`;
       ctx.textAlign = 'center';
       ctx.fillStyle = mine ? '#ffffff' : '#cbd5e1';
-      const effects = `${s.fast > 0 ? ' 🌶️' : ''}${s.shield > 0 ? ' 🛡️' : ''}`;
+      const effects = `${s.fast > 0 ? ' 🌶️' : ''}${s.slipstream > 0 ? ' 💨' : ''}${s.shield > 0 ? ' 🛡️' : ''}`;
       const text = `${mine ? 'YOU' : s.name.replace(' (bot)', '')}${effects}`;
       const w = ctx.measureText(text).width;
       const box = [x - w / 2, y - size, x + w / 2, y];
@@ -498,6 +520,16 @@ export function createRenderer(canvas, labels, minimap, myId) {
     const meLive = cur?.snakes.find((s) => s.id === myId);
     const drawn = cur ? cur.snakes.filter((s) => s.alive).map(interpSnake) : [];
     const me = drawn.find((s) => s.id === myId) ?? (meLive?.alive ? interpSnake(meLive) : null);
+    let train = cur?.phase === 'playing' ? cur.train : null;
+    if (train?.phase === 'passing' && prev?.train?.phase === 'passing' && prev.train.dir === train.dir) {
+      train = { ...train, x: lerp(prev.train.x, train.x, alpha) };
+    }
+    updateTokyo(train, now);
+    if (me && mode === 'fp' && train?.phase === 'passing') {
+      const dx = Math.abs(me.x - (train.x - train.dir * TRAIN_LEN / 2));
+      const dy = Math.abs(me.y - train.y);
+      pulseShake(0.28 * Math.max(0, 1 - dx / 7) * Math.max(0, 1 - dy / 5));
+    }
     const useFp = mode === 'fp' && me && cur?.phase !== 'over';
     const leader = drawn.find((s) => s.id === cur.crown);
     const rush = cur?.phase === 'playing' && cur.goldenRush;
@@ -588,11 +620,11 @@ export function createRenderer(canvas, labels, minimap, myId) {
         desiredLook.set(world(me.x) + fx * 6.4, 0.42, world(me.y) + fz * 6.4);
         const targetBank = -(me.steer || 0) * tuning.camBank;
         bank += (targetBank - bank) * Math.min(1, dt * 6);
-        const targetFov = me.fast > 0 ? 74 : 62;
+        const targetFov = me.fast > 0 ? 74 : me.slipstream > 0 ? 69 : 62;
         fov += (targetFov - fov) * Math.min(1, dt * 4);
       } else {
         desired.copy(fitBoardPose());
-        desiredLook.set(0, 0, 0);
+        desiredLook.set(0, boardLookHeight(), 0);
         bank += (0 - bank) * Math.min(1, dt * 5);
         fov += (boardFov() - fov) * Math.min(1, dt * 3);
       }
@@ -615,7 +647,7 @@ export function createRenderer(canvas, labels, minimap, myId) {
         camera.updateMatrixWorld();
         drawLabels(drawn, leader, visibleRush, useFp);
       }
-      drawMinimap(drawn, cur.food, me, leader, visibleRush, now);
+      drawMinimap(drawn, cur.food, me, leader, visibleRush, train ?? { y: half }, now);
     }
 
     for (const mesh of [...bodies, ...heads, eyes, pupils, spooky]) mesh.instanceMatrix.needsUpdate = true;
@@ -623,5 +655,5 @@ export function createRenderer(canvas, labels, minimap, myId) {
   }
   requestAnimationFrame(frame);
 
-  return { update, setMode, getMode, setTuning, pulseShake, setMyId, danger: meDanger };
+  return { update, setMode, getMode, setTuning, pulseShake, trainCut, setMyId, danger: meDanger };
 }

@@ -13,6 +13,13 @@ const TREAT_LINES = {
 
 export const treatLine = (e, myId) => `${e.id === myId ? 'You' : e.name} ${TREAT_LINES[e.kind]}`;
 
+export function trainLine(e, myId) {
+  if (e.type === 'train_warn') return '🚄 Shinkansen incoming!';
+  if (e.type === 'train_cut') return `🚄 Shinkansen sliced ${e.id === myId ? 'your' : `${e.name}’s`} tail into apples!`;
+  if (e.hazard === 'train') return e.id === myId ? '🚄 The Shinkansen hit you!' : `🚄 The Shinkansen hit ${e.name}!`;
+  return null;
+}
+
 const pick = (list, seed) => list[[...seed].reduce((n, ch) => n + ch.charCodeAt(0), 0) % list.length];
 
 export function crashLine(e, myId, myName, tick) {

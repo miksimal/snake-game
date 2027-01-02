@@ -94,5 +94,17 @@ export function createAudio() {
       tone(140, 0.35, 'sawtooth', 0.2, 40);
       tone(90, 0.4, 'square', 0.08, 30);
     },
+    trainWarn() {
+      tone(659.25, 0.3, 'sine', 0.11);
+      tone(880, 0.34, 'triangle', 0.09, null, 0.17);
+      tone(987.77, 0.38, 'sine', 0.1, null, 0.34);
+    },
+    trainPass() {
+      tone(185, 0.68, 'triangle', 0.17, 54);
+      tone(332, 0.84, 'sawtooth', 0.055, 94, 0.15);
+    },
+    trainCut() {
+      tone(1320, 0.18, 'triangle', 0.14, 235);
+    },
   };
 }
