@@ -1,5 +1,8 @@
 // Cloudflare WebSocket client. Solo mode never imports a backend.
 export const MAX_PLAYERS = 6;
+const RECONNECT_DELAY_MS = 250;
+const CONNECT_TIMEOUT_MS = 8000;
+const INACTIVITY_MS = 2500;
 
 function makeId() {
   try {
@@ -48,14 +51,15 @@ export function serverUrl(configUrl, search = '') {
 
 export async function workerReachable(url, timeoutMs = 2500) {
   if (!url) return false;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
   const http = url.replace(/^ws/, 'http');
-  try {
-    const res = await fetch(`${http}/health`, { signal: AbortSignal.timeout(timeoutMs) });
-    return res.ok;
-  } catch {
-    return false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, RECONNECT_DELAY_MS));
+    try {
+      const res = await fetch(`${http}/health`, { signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
+      if (res.ok) return true;
+    } catch {}
   }
+  return false;
 }
 
 export function connectRoom({ url, room, id, token, name, onState, onStatus, onIdentity }) {
@@ -66,6 +70,7 @@ export function connectRoom({ url, room, id, token, name, onState, onStatus, onI
   let desiredSteer = 0;
   let steered = false;
   let pingTimer = null;
+  let inactivityTimer = null;
   let retryTimer = null;
   let status = 'connecting';
   let session = { id, token: token || '' };
@@ -88,48 +93,76 @@ export function connectRoom({ url, room, id, token, name, onState, onStatus, onI
     return false;
   }
 
+  function releaseSocket() {
+    const socket = ws;
+    ws = null;
+    clearInterval(pingTimer);
+    clearTimeout(inactivityTimer);
+    try { socket?.close(); } catch {}
+  }
+
+  function reconnect(socket, code) {
+    if (socket !== ws) return;
+    releaseSocket();
+    if (code === 4000) {
+      setStatus('replaced');
+      return;
+    }
+    const wait = Math.min(3000, RECONNECT_DELAY_MS * 2 ** attempt);
+    attempt++;
+    retryTimer = setTimeout(open, wait);
+    setStatus('reconnecting');
+  }
+
+  function watch(socket, ms = INACTIVITY_MS) {
+    clearTimeout(inactivityTimer);
+    inactivityTimer = setTimeout(() => reconnect(socket), ms);
+  }
+
   function open() {
-    if (closed) return;
-    setStatus(attempt ? 'reconnecting' : 'connecting');
-    ws = new WebSocket(wsUrl());
-    ws.addEventListener('open', () => {
-      attempt = 0;
+    clearTimeout(retryTimer);
+    if (closed || ws) return;
+    const socket = new WebSocket(wsUrl());
+    ws = socket;
+    let welcomed = false;
+    watch(socket, CONNECT_TIMEOUT_MS);
+    socket.addEventListener('open', () => {
+      if (socket !== ws) return;
       send({ type: 'hello', id: session.id, token: session.token, name });
       if (steered) send({ type: 'steer', value: desiredSteer });
-      setStatus('online');
-      clearInterval(pingTimer);
       pingTimer = setInterval(() => send({ type: 'ping', t: Date.now() }), 15000);
     });
-    ws.addEventListener('message', (event) => {
+    socket.addEventListener('message', (event) => {
+      if (socket !== ws) return;
       let data;
       try { data = JSON.parse(event.data); } catch { return; }
-      if (data.id && data.token) {
+      const type = data?.type;
+      if (type === 'welcome' && data.id && data.token) {
+        welcomed = true;
+        attempt = 0;
         session = { id: data.id, token: data.token };
         saveSession(session, scope);
         onIdentity?.(session);
       }
-      if (data.type === 'welcome' || data.type === 'state') {
+      if (!welcomed || socket !== ws) return;
+      if (type === 'welcome' || type === 'state' || type === 'pong') watch(socket);
+      if (type === 'welcome' || type === 'state') {
         setStatus('online', data);
         onState(data);
       }
     });
-    ws.addEventListener('close', (event) => {
-      clearInterval(pingTimer);
-      if (closed) return;
-      if (event.code === 4000) {
-        setStatus('replaced');
-        return;
-      }
-      const wait = Math.min(8000, 500 * 2 ** attempt);
-      attempt++;
-      setStatus('reconnecting');
-      retryTimer = setTimeout(open, wait);
-    });
-    ws.addEventListener('error', () => {
-      try { ws.close(); } catch {}
-    });
+    socket.addEventListener('close', (event) => reconnect(socket, event.code));
+    socket.addEventListener('error', () => reconnect(socket));
   }
 
+  function onOnline() {
+    if (closed || status !== 'reconnecting') return;
+    releaseSocket();
+    open();
+  }
+
+  globalThis.addEventListener?.('online', onOnline);
+  setStatus('connecting');
   open();
 
   return {
@@ -147,8 +180,8 @@ export function connectRoom({ url, room, id, token, name, onState, onStatus, onI
     close() {
       closed = true;
       clearTimeout(retryTimer);
-      clearInterval(pingTimer);
-      try { ws?.close(); } catch {}
+      globalThis.removeEventListener?.('online', onOnline);
+      releaseSocket();
     },
   };
 }
