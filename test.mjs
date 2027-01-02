@@ -672,10 +672,15 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
       onState: (state) => received.push(state),
     });
     client = startClient();
+    mock.timers.tick(3000);
     sockets[0].open();
     sockets[0].message({ type: 'state' });
+    mock.timers.tick(2500);
+    assert.equal(sockets.length, 1, 'the initial handshake and welcome may take longer than 2.5 seconds');
+    assert.equal(sockets[0].closes, 0, 'waiting for welcome does not trigger the inactivity watchdog');
     assert.deepEqual(received, [], 'an open socket is not yet a joined room');
     sockets[0].message(welcome);
+    assert.equal(client.status, 'online', 'the slow initial welcome is accepted');
     assert.deepEqual(playerSession(scope), creds, 'welcome saves room-scoped reload credentials');
     sockets[0].serverClose(1000);
     assert.equal(client.status, 'reconnecting');
@@ -703,7 +708,7 @@ assert(DEFAULT_TUNING.chilliMult >= 1.8, 'chilli boost stays punchy');
     assert.equal(client.status, 'reconnecting', 'late close cannot change the active status');
 
     sockets[2].open();
-    mock.timers.tick(2500);
+    mock.timers.tick(8000);
     mock.timers.tick(500);
     sockets[3].open();
     mock.timers.tick(2000);

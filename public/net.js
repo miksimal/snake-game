@@ -1,6 +1,7 @@
 // Cloudflare WebSocket client. Solo mode never imports a backend.
 export const MAX_PLAYERS = 6;
 const RECONNECT_DELAY_MS = 250;
+const CONNECT_TIMEOUT_MS = 8000;
 const INACTIVITY_MS = 2500;
 
 function makeId() {
@@ -113,9 +114,9 @@ export function connectRoom({ url, room, id, token, name, onState, onStatus, onI
     setStatus('reconnecting');
   }
 
-  function watch(socket) {
+  function watch(socket, ms = INACTIVITY_MS) {
     clearTimeout(inactivityTimer);
-    inactivityTimer = setTimeout(() => reconnect(socket), INACTIVITY_MS);
+    inactivityTimer = setTimeout(() => reconnect(socket), ms);
   }
 
   function open() {
@@ -124,7 +125,7 @@ export function connectRoom({ url, room, id, token, name, onState, onStatus, onI
     const socket = new WebSocket(wsUrl());
     ws = socket;
     let welcomed = false;
-    watch(socket);
+    watch(socket, CONNECT_TIMEOUT_MS);
     socket.addEventListener('open', () => {
       if (socket !== ws) return;
       send({ type: 'hello', id: session.id, token: session.token, name });
